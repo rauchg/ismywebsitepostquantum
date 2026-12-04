@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default function DocsPage() {
   const mcpConfigSnippet = `{
   "mcpServers": {
-    "postquantum": {
+    "is-postquantum": {
       "type": "http",
       "url": "${MCP_URL}"
     }
@@ -81,14 +81,14 @@ export default function DocsPage() {
           with one command:
         </p>
         <pre className="mt-2 overflow-x-auto rounded-md border border-[#eaeaea] bg-[#fafafa] p-3.5 font-mono text-[12px] leading-[1.6] text-[#171717]">
-          <code>{`fx mcp add postquantum ${MCP_URL}`}</code>
+          <code>{`fx mcp add is-postquantum ${MCP_URL}`}</code>
         </pre>
 
         <p className="mt-4 text-[#666666]">
           Other CLI agents (Claude Code, Codex):
         </p>
         <pre className="mt-2 overflow-x-auto rounded-md border border-[#eaeaea] bg-[#fafafa] p-3.5 font-mono text-[12px] leading-[1.6] text-[#171717]">
-          <code>{`claude mcp add --transport http postquantum ${MCP_URL}\ncodex mcp add postquantum --url ${MCP_URL}`}</code>
+          <code>{`claude mcp add --transport http is-postquantum ${MCP_URL}\ncodex mcp add is-postquantum --url ${MCP_URL}`}</code>
         </pre>
 
         <p className="mt-4 text-[#666666]">
@@ -103,8 +103,8 @@ export default function DocsPage() {
         <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[#444444]">
           <li>
             Resources: <code className="font-mono text-[13px]">mcp://server-card.json</code>,{" "}
-            <code className="font-mono text-[13px]">postquantum://methodology</code>, and{" "}
-            <code className="font-mono text-[13px]">postquantum://docs</code>
+            <code className="font-mono text-[13px]">is-postquantum://methodology</code>, and{" "}
+            <code className="font-mono text-[13px]">is-postquantum://docs</code>
           </li>
           <li>
             AI Catalog:{" "}

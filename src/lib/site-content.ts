@@ -3,7 +3,7 @@ import type { SiteScoreReport } from "@/lib/scoring";
 export const SITE_URL = "https://ismywebsitepostquantum.vercel.app";
 export const REPO_URL = "https://github.com/rauchg/ismywebsitepostquantum";
 export const MCP_URL = `${SITE_URL}/mcp`;
-export const MCP_SERVER_NAME = "io.github.rauchg/ismywebsitepostquantum";
+export const MCP_SERVER_NAME = "io.github.rauchg/is-postquantum";
 export const MCP_SERVER_VERSION = "1.0.0";
 export const SITE_TITLE = "Is my website post-quantum?";
 export const SITE_DESCRIPTION =
@@ -192,22 +192,22 @@ Connect any MCP client using Streamable HTTP without credentials:
 ### MCP Resources
 
 - \`mcp://server-card.json\` (\`application/mcp-server-card+json\`)
-- \`postquantum://methodology\` (\`text/markdown\`)
-- \`postquantum://docs\` (\`text/markdown\`)
+- \`is-postquantum://methodology\` (\`text/markdown\`)
+- \`is-postquantum://docs\` (\`text/markdown\`)
 
 ### MCP Client Configuration
 
 fx:
 
 \`\`\`sh
-fx mcp add postquantum ${MCP_URL}
+fx mcp add is-postquantum ${MCP_URL}
 \`\`\`
 
 Other CLI agents (Claude Code, Codex):
 
 \`\`\`sh
-claude mcp add --transport http postquantum ${MCP_URL}
-codex mcp add postquantum --url ${MCP_URL}
+claude mcp add --transport http is-postquantum ${MCP_URL}
+codex mcp add is-postquantum --url ${MCP_URL}
 \`\`\`
 
 Example JSON config for MCP hosts (Cursor, Claude Desktop, OpenCode, VS Code):
@@ -215,7 +215,7 @@ Example JSON config for MCP hosts (Cursor, Claude Desktop, OpenCode, VS Code):
 \`\`\`json
 {
   "mcpServers": {
-    "postquantum": {
+    "is-postquantum": {
       "type": "http",
       "url": "${MCP_URL}"
     }

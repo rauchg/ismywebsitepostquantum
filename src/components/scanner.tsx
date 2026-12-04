@@ -13,17 +13,17 @@ const MCP_AGENTS: { id: McpAgentId; label: string; snippet: string; multiline?: 
   {
     id: "fx",
     label: "fx",
-    snippet: `fx mcp add postquantum ${MCP_URL}`,
+    snippet: `fx mcp add is-postquantum ${MCP_URL}`,
   },
   {
     id: "claude-code",
     label: "Claude Code",
-    snippet: `claude mcp add --transport http postquantum ${MCP_URL}`,
+    snippet: `claude mcp add --transport http is-postquantum ${MCP_URL}`,
   },
   {
     id: "codex",
     label: "Codex",
-    snippet: `codex mcp add postquantum --url ${MCP_URL}`,
+    snippet: `codex mcp add is-postquantum --url ${MCP_URL}`,
   },
   {
     id: "cursor",
@@ -32,7 +32,7 @@ const MCP_AGENTS: { id: McpAgentId; label: string; snippet: string; multiline?: 
     snippet: JSON.stringify(
       {
         mcpServers: {
-          postquantum: {
+          "is-postquantum": {
             type: "http",
             url: MCP_URL,
           },
@@ -48,6 +48,33 @@ const MCP_AGENTS: { id: McpAgentId; label: string; snippet: string; multiline?: 
     snippet: MCP_URL,
   },
 ];
+
+function SourceLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="group font-medium text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+    >
+      {children}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 12 12"
+        fill="none"
+        className="ml-0.5 inline-block h-[10px] w-[10px] -translate-y-[1px] text-[#8f8f8f] transition group-hover:text-[#171717]"
+      >
+        <path
+          d="M3.5 8.5L8.5 3.5M4.25 3.5H8.5V7.75"
+          stroke="currentColor"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </a>
+  );
+}
 
 const PRESET_DOMAINS = [
   "vercel.com",
@@ -561,17 +588,9 @@ export function Scanner({
             Is my website post-quantum?
           </a>
         </h1>
-        <p className="mx-auto mt-2 max-w-lg text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
-          Check whether a domain protects visitor traffic with hybrid post-quantum TLS (
-          <a
-            href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange"
-            target="_blank"
-            rel="noreferrer"
-            className="font-mono text-[13px] text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
-          >
-            X25519MLKEM768
-          </a>
-          ) and inspect its certificate chain.
+        <p className="mx-auto mt-2 max-w-lg text-balance text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
+          Superintelligence is challenging cryptography. Check if your website traffic is protected
+          from state-of-the-art quantum attacks.
         </p>
 
         {/* Centered Search Input */}
@@ -787,8 +806,17 @@ export function Scanner({
                     Harvest now, decrypt later
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Encrypted traffic recorded today can be decrypted by future quantum computers
-                    unless connections use ML-KEM.
+                    Encrypted traffic{" "}
+                    <strong className="font-medium text-[#171717]">recorded today</strong> can be
+                    decrypted by future quantum computers unless connections negotiate{" "}
+                    <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">
+                      ML-KEM
+                    </SourceLink>{" "}
+                    (per the{" "}
+                    <SourceLink href="https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF">
+                      NSA advisory
+                    </SourceLink>
+                    ).
                   </p>
                 </div>
                 <div>
@@ -796,8 +824,12 @@ export function Scanner({
                     Chrome P-256 CA cutoff
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Starting March 15, 2027, Chrome stops trusting ECDSA P-256 CA keys and shows
-                    visitors a full-page warning.
+                    Starting{" "}
+                    <strong className="font-medium text-[#171717]">March 15, 2027</strong>,{" "}
+                    <SourceLink href="https://blog.google/security/keeping-https-connections-safe-in-chrome/">
+                      Chrome stops trusting ECDSA P-256 CA keys
+                    </SourceLink>{" "}
+                    and shows visitors a full-page warning.
                   </p>
                 </div>
                 <div>
@@ -805,8 +837,16 @@ export function Scanner({
                     Faster cert rotation
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Max certificate lifetimes drop to 100 days in March 2027 and 47 days in 2029 as
-                    browsers move toward Merkle Tree Certificates.
+                    <SourceLink href="https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/">
+                      Max certificate lifetimes
+                    </SourceLink>{" "}
+                    drop to <strong className="font-medium text-[#171717]">100 days</strong> in
+                    March 2027 and <strong className="font-medium text-[#171717]">47 days</strong>{" "}
+                    in 2029 ahead of{" "}
+                    <SourceLink href="https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/">
+                      Merkle Tree Certificates
+                    </SourceLink>
+                    .
                   </p>
                 </div>
               </div>
