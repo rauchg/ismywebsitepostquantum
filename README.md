@@ -110,17 +110,21 @@ Certificate lifetime is largely set by the CA and serves as a proxy for automate
 
 ## Changelog
 
+- **2026-12-04:** Shipped the public Streamable HTTP MCP server (`/mcp`), versioned REST API (`/api/v1/check`), OpenAPI 3.1 contract (`/openapi.json`), RFC 9727 API catalog, MCP discovery metadata (`/.well-known/ai-catalog.json`, `/mcp/server-card`, `/server.json`), agent skills index, and Markdown content negotiation (`Accept: text/markdown`).
 - **2026-12-04:** Penalized ECDSA P-256 CAs (intermediate or terminating root) to `0 / 40` certificate points with a live countdown to [Chrome's March 15, 2027 P-256 CA distrust deadline](https://blog.google/security/keeping-https-connections-safe-in-chrome/) (and `F` grade cap on/after March 15, 2027), and tightened P-256 leaf key scoring (`2` pts, down from `6`).
 - **2026-12-03:** Launched live TLS 1.3 `X25519MLKEM768` handshake probe and X.509 certificate chain inspector.
 
 ---
 
-## Caching, Abuse Protection, and JSON API
+## MCP Server, Caching, Abuse Protection, and JSON API
 
+- **Streamable HTTP MCP server (`/mcp`):** Public, read-only, no credentials required. Exposes `check_domain`, `get_scoring_methodology`, and `get_developer_docs` with full `inputSchema`, `outputSchema`, `structuredContent`, and read-only tool annotations, plus `mcp://server-card.json`, `postquantum://methodology`, and `postquantum://docs` resources. Discovery metadata is served at `/.well-known/ai-catalog.json`, `/mcp/server-card`, `/.well-known/mcp/server-card.json`, `/server.json`, and `/.well-known/agent-skills/index.json`.
+- **Versioned public REST API (`GET /api/v1/check?domain=vercel.com`):** Runs live or cached checks with IETF `RateLimit-Policy`/`RateLimit` headers, RFC 9457 `application/problem+json` errors, OpenAPI 3.1 at `/openapi.json`, and RFC 9727 API catalog at `/.well-known/api-catalog`.
+- **Markdown content negotiation:** Public pages (`/`, `/docs`, `/methodology`, `/about`, `/contact`, `/privacy`) and 404 errors honor `Accept: text/markdown` with `Vary: Accept`.
 - **Vercel Runtime Cache (`@vercel/functions`):** Complete scan results are cached regionally for 5 minutes per normalized domain so repeated checks do not hammer target origins. Inconclusive or partial probes are not cached.
-- **Vercel BotID (`botid`):** Fresh scan submissions (`POST /api/check`) are verified with `checkBotId()`, failing closed in production.
+- **Vercel BotID (`botid`):** Interactive browser submissions (`POST /api/check`) are verified with `checkBotId()`, failing closed in production.
 - **SSRF protection:** The probe resolves DNS once, rejects private, loopback, link-local, NAT64 (`64:ff9b::/96`), documentation/test, and reserved IP ranges, and pins all outbound sockets to the validated IP.
-- **JSON view:** Recently scanned domains can be read directly via `GET /api/check?domain=vercel.com` from Runtime Cache.
+- **Legacy JSON view:** Recently scanned domains can still be read directly via `GET /api/check?domain=vercel.com` from Runtime Cache.
 
 ## Local Development
 

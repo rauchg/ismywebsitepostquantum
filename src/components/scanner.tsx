@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
+import { MCP_URL } from "@/lib/site-content";
 import { ProviderMark } from "@/components/provider-logo";
 
 const PRESET_DOMAINS = [
@@ -176,11 +178,18 @@ function dotColor(status: "pass" | "info" | "warn" | "fail") {
   }
 }
 
-export function Scanner({ initialDomain }: { initialDomain?: string }) {
-  const [loading, setLoading] = useState(Boolean(initialDomain));
+export function Scanner({
+  initialDomain,
+  initialReport = null,
+}: {
+  initialDomain?: string;
+  initialReport?: SiteScoreReport | null;
+}) {
+  const [loading, setLoading] = useState(Boolean(initialDomain && !initialReport));
   const [error, setError] = useState<string | null>(null);
-  const [report, setReport] = useState<SiteScoreReport | null>(null);
+  const [report, setReport] = useState<SiteScoreReport | null>(initialReport);
   const [copied, setCopied] = useState(false);
+  const [copiedMcp, setCopiedMcp] = useState<"url" | "cli" | null>(null);
   const [showWatermark, setShowWatermark] = useState(false);
   const [showMaxTooltip, setShowMaxTooltip] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -346,11 +355,13 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     // If the user already typed a different domain before hydration, do not clobber it with initialDomain
     const currentValue = el?.value.trim() ?? "";
     if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
-      void runCheck(autoDomain, Boolean(queryDomain));
+      if (!initialReport) {
+        void runCheck(autoDomain, Boolean(queryDomain));
+      }
     } else if (initialDomain) {
       setLoading(false);
     }
-  }, [initialDomain, runCheck]);
+  }, [initialDomain, initialReport, runCheck]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -369,6 +380,17 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyMcp = async (kind: "url" | "cli", value: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedMcp(kind);
+      setTimeout(() => setCopiedMcp(null), 1800);
     } catch {
       // ignore
     }
@@ -493,50 +515,185 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
           </div>
         )}
 
-        {/* Minimal Homepage Changelog */}
+        {/* Homepage Info: MCP Server, What We Check & Changelog */}
         {!report && !loading && !error && (
-          <section
-            aria-label="Changelog"
-            className="mt-6 w-full border-t border-[#eaeaea] pt-5 sm:mt-14 sm:pt-8"
-          >
-            <h2 className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]">
-              Changelog
-            </h2>
-            <ul className="mt-2.5 space-y-2 text-[12px] leading-[1.5] text-[#666666] sm:mt-3 sm:space-y-2.5 sm:text-[13px] sm:leading-[1.55]">
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                <time
-                  dateTime="2026-12-04"
-                  className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+          <div className="mt-6 space-y-8 border-t border-[#eaeaea] pt-6 sm:mt-14 sm:space-y-10 sm:pt-8">
+            <section aria-labelledby="mcp-server-heading">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2
+                  id="mcp-server-heading"
+                  className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]"
                 >
-                  2026-12-04
-                </time>
-                <span>
-                  Demoted ECDSA P-256 CAs to 0/40 certificate points ahead of{" "}
-                  <a
-                    href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                  MCP Server &amp; Agent Access
+                </h2>
+                <Link
+                  href="/docs"
+                  className="text-[12px] text-[#666666] underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                >
+                  Docs &amp; OpenAPI
+                </Link>
+              </div>
+              <p className="mt-2.5 text-[13px] leading-[1.6] text-[#666666]">
+                Check any domain directly from Claude Code, Codex, Cursor, or any Streamable HTTP
+                MCP client. Public, read-only, no API key required. Exposes{" "}
+                <code className="font-mono text-[12px] text-[#171717]">check_domain</code>,{" "}
+                <code className="font-mono text-[12px] text-[#171717]">get_scoring_methodology</code>,
+                and{" "}
+                <code className="font-mono text-[12px] text-[#171717]">get_developer_docs</code>.
+              </p>
+
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
+                  <code className="truncate font-mono text-[12px] text-[#171717]">{MCP_URL}</code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyMcp("url", MCP_URL)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
                   >
-                    Chrome&apos;s March 15, 2027 distrust
-                  </a>{" "}
-                  and tightened P-256 leaf scoring.
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                <time
-                  dateTime="2026-12-03"
-                  className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+                    {copiedMcp === "url" ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy URL
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
+                  <code className="truncate font-mono text-[12px] text-[#444444]">
+                    {`claude mcp add --transport http postquantum ${MCP_URL}`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyMcp(
+                        "cli",
+                        `claude mcp add --transport http postquantum ${MCP_URL}`
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
+                  >
+                    {copiedMcp === "cli" ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy CLI
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="what-we-check-heading" className="border-t border-[#eaeaea] pt-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2
+                  id="what-we-check-heading"
+                  className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]"
                 >
-                  2026-12-03
-                </time>
-                <span>
-                  Launched live TLS 1.3 ML-KEM handshake probe and X.509 certificate chain
-                  inspector.
-                </span>
-              </li>
-            </ul>
-          </section>
+                  What we check
+                </h2>
+                <Link
+                  href="/methodology"
+                  className="text-[12px] text-[#666666] underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                >
+                  Full methodology
+                </Link>
+              </div>
+              <div className="mt-3 grid gap-5 sm:grid-cols-2">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Traffic Encryption (60 pts)
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Sends a real raw TLS 1.3 ClientHello with a genuine{" "}
+                    <code className="font-mono text-[12px] text-[#333333]">X25519MLKEM768</code>{" "}
+                    key share (NIST FIPS 203 / RFC 10024), parses ServerHello and HelloRetryRequest
+                    directly from the wire, and probes TLS 1.0/1.1 fallbacks and non-PFS static RSA
+                    key exchange in parallel.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Certificates (40 pts)
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Inspects every presented X.509 DER certificate (leaf, intermediates, and root),
+                    scores the weakest non-root key, checks leaf lifetimes against the CA/Browser
+                    Forum schedule, and flags ECDSA P-256 CAs ahead of Chrome&apos;s March 15, 2027
+                    distrust cutoff.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section aria-label="Changelog" className="border-t border-[#eaeaea] pt-6">
+              <h2 className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]">
+                Changelog
+              </h2>
+              <ul className="mt-2.5 space-y-2 text-[12px] leading-[1.5] text-[#666666] sm:mt-3 sm:space-y-2.5 sm:text-[13px] sm:leading-[1.55]">
+                <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
+                  <time
+                    dateTime="2026-12-04"
+                    className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+                  >
+                    2026-12-04
+                  </time>
+                  <span>
+                    Shipped public Streamable HTTP{" "}
+                    <Link
+                      href="/docs"
+                      className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                    >
+                      MCP server (/mcp)
+                    </Link>
+                    , versioned JSON API (/api/v1/check), OpenAPI spec, and Markdown negotiation.
+                  </span>
+                </li>
+                <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
+                  <time
+                    dateTime="2026-12-04"
+                    className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+                  >
+                    2026-12-04
+                  </time>
+                  <span>
+                    Demoted ECDSA P-256 CAs to 0/40 certificate points ahead of{" "}
+                    <a
+                      href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                    >
+                      Chrome&apos;s March 15, 2027 distrust
+                    </a>{" "}
+                    and tightened P-256 leaf scoring.
+                  </span>
+                </li>
+                <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
+                  <time
+                    dateTime="2026-12-03"
+                    className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+                  >
+                    2026-12-03
+                  </time>
+                  <span>
+                    Launched live TLS 1.3 ML-KEM handshake probe and X.509 certificate chain
+                    inspector.
+                  </span>
+                </li>
+              </ul>
+            </section>
+          </div>
         )}
 
         {/* Results */}
@@ -883,17 +1040,38 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
 
       {/* Minimal Footer */}
       <footer className="mt-8 border-t border-[#eaeaea] pt-6 text-center sm:mt-16 sm:pt-8">
-        <p className="mx-auto max-w-xl text-[13px] leading-[1.6] text-[#666666]">
+        <nav
+          aria-label="Footer"
+          className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] text-[#666666]"
+        >
+          <Link href="/docs" className="transition hover:text-[#171717]">
+            Docs &amp; MCP
+          </Link>
+          <Link href="/methodology" className="transition hover:text-[#171717]">
+            Methodology
+          </Link>
+          <Link href="/about" className="transition hover:text-[#171717]">
+            About
+          </Link>
+          <Link href="/contact" className="transition hover:text-[#171717]">
+            Contact
+          </Link>
+          <Link href="/privacy" className="transition hover:text-[#171717]">
+            Privacy
+          </Link>
+          <a href="/llms.txt" className="transition hover:text-[#171717]">
+            llms.txt
+          </a>
+        </nav>
+        <p className="mx-auto mt-3 max-w-xl text-[13px] leading-[1.6] text-[#666666]">
           Scores combine traffic encryption (60 pts) and X.509 certificate chain readiness (40 pts)
           based on observable network checks (
-          <a
-            href="https://github.com/rauchg/ismywebsitepostquantum#scoring-algorithm-100-points"
-            target="_blank"
-            rel="noreferrer"
+          <Link
+            href="/methodology"
             className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
           >
             scoring table
-          </a>
+          </Link>
           ). This check is open source and derived from the best available information. MIT
           licensed and contributions welcome on{" "}
           <a

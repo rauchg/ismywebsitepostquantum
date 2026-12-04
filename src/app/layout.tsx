@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { MCP_URL, REPO_URL, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site-content";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,14 +14,35 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://ismywebsitepostquantum.vercel.app"),
-  title: "Is my website post-quantum?",
-  description:
-    "Test any website for hybrid post-quantum TLS key exchange (ML-KEM) and inspect its certificate chain.",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  applicationName: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  keywords: [
+    "post-quantum TLS",
+    "X25519MLKEM768",
+    "ML-KEM",
+    "TLS 1.3",
+    "X.509 certificate chain",
+    "ECDSA P-256 CA",
+    "MCP server",
+  ],
+  authors: [{ name: "Guillermo Rauch", url: "https://x.com/rauchg" }],
+  creator: "Guillermo Rauch",
+  robots: {
+    index: true,
+    follow: true,
+  },
+  alternates: {
+    canonical: "/",
+  },
+  other: {
+    "is-agentic-site-type": "app",
+  },
   openGraph: {
-    url: "https://ismywebsitepostquantum.vercel.app",
-    siteName: "Is my website post-quantum?",
-    title: "Is my website post-quantum?",
+    url: SITE_URL,
+    siteName: SITE_TITLE,
+    title: SITE_TITLE,
     description:
       "Live TLS 1.3 handshake probe scoring post-quantum traffic encryption (X25519MLKEM768) and certificate authentication.",
     type: "website",
@@ -35,7 +57,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Is my website post-quantum?",
+    title: SITE_TITLE,
     description:
       "Score any website on post-quantum TLS key exchange (ML-KEM) and certificate readiness.",
     images: [
@@ -49,6 +71,76 @@ export const metadata: Metadata = {
   },
 };
 
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: "Is my website post-quantum?",
+      url: SITE_URL,
+      sameAs: [REPO_URL, "https://x.com/rauchg"],
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "technical support",
+        url: `${SITE_URL}/contact`,
+        availableLanguage: "English",
+      },
+      address: {
+        "@type": "PostalAddress",
+        addressLocality: "San Francisco",
+        addressRegion: "CA",
+        addressCountry: "US",
+      },
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: SITE_TITLE,
+      url: `${SITE_URL}/`,
+      description: SITE_DESCRIPTION,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      sameAs: [REPO_URL],
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${SITE_URL}/#application`,
+      name: SITE_TITLE,
+      url: `${SITE_URL}/`,
+      description: SITE_DESCRIPTION,
+      applicationCategory: "SecurityApplication",
+      operatingSystem: "Any",
+      isAccessibleForFree: true,
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "USD",
+      },
+      keywords: [
+        "post-quantum TLS",
+        "X25519MLKEM768",
+        "ML-KEM",
+        "X.509 certificate chain",
+        "MCP server",
+      ],
+      softwareHelp: `${SITE_URL}/docs`,
+      featureList: [
+        "Live raw TLS 1.3 X25519MLKEM768 handshake probe",
+        "Full X.509 DER certificate chain inspection",
+        "Chrome March 15, 2027 ECDSA P-256 CA distrust detection",
+        `Public Streamable HTTP MCP server at ${MCP_URL}`,
+      ],
+      author: {
+        "@type": "Person",
+        name: "Guillermo Rauch",
+        url: "https://x.com/rauchg",
+      },
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      sameAs: [REPO_URL],
+    },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -57,6 +149,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="min-h-screen bg-white text-[#171717] font-sans antialiased selection:bg-[#171717] selection:text-white">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+        />
         {children}
       </body>
     </html>

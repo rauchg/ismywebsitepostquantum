@@ -16,7 +16,7 @@ interface DomainPageProps {
 }
 
 const STATIC_ASSET_EXT_RE =
-  /\.(?:txt|ico|xml|png|jpe?g|gif|webp|svg|json|js|mjs|cjs|css|map|webmanifest|html?|php|env|woff2?|ttf|otf)$/i;
+  /\.(?:txt|md|ico|xml|png|jpe?g|gif|webp|svg|json|js|mjs|cjs|css|map|webmanifest|html?|php|env|woff2?|ttf|otf)$/i;
 
 function parseCleanDomain(rawParam: string): string | null {
   const decoded = decodeURIComponent(rawParam || "").trim();
@@ -45,6 +45,9 @@ export async function generateMetadata({ params }: DomainPageProps): Promise<Met
   return {
     title,
     description,
+    alternates: {
+      canonical: `/${encodeURIComponent(clean)}`,
+    },
     openGraph: {
       title,
       description,
@@ -76,9 +79,11 @@ export default async function DomainPage({ params }: DomainPageProps) {
     notFound();
   }
 
+  const cached = await getCachedReport(clean);
+
   return (
     <main>
-      <Scanner initialDomain={clean} />
+      <Scanner initialDomain={clean} initialReport={cached} />
       <script dangerouslySetInnerHTML={{ __html: DESKTOP_AUTOFOCUS_SCRIPT }} />
     </main>
   );
