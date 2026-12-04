@@ -572,7 +572,9 @@ export function Scanner({
                   MCP Server &amp; Agent Access
                 </h2>
                 <div className="flex items-center gap-3 text-[12px] text-[#666666]">
-                  <div className="relative inline-flex items-center">
+                  <div className="relative inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[#666666] transition hover:bg-[#f5f5f5] hover:text-[#171717] focus-within:bg-[#f5f5f5] focus-within:text-[#171717]">
+                    <span className="font-mono text-[12px]">{activeMcpAgent.label}</span>
+                    <ChevronDown aria-hidden="true" className="h-3 w-3 text-[#8f8f8f]" />
                     <select
                       aria-label="Select MCP client"
                       value={mcpAgent}
@@ -580,7 +582,7 @@ export function Scanner({
                         setMcpAgent(e.target.value as McpAgentId);
                         setCopiedMcp(false);
                       }}
-                      className="cursor-pointer appearance-none rounded bg-transparent py-0.5 pr-4 pl-1.5 font-mono text-[12px] text-[#666666] transition hover:text-[#171717] focus:text-[#171717] focus:outline-none"
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                     >
                       {MCP_AGENTS.map((agent) => (
                         <option key={agent.id} value={agent.id}>
@@ -588,10 +590,6 @@ export function Scanner({
                         </option>
                       ))}
                     </select>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-0.5 h-3 w-3 text-[#8f8f8f]"
-                    />
                   </div>
                   <span aria-hidden="true" className="text-[#e0e0e0]">
                     /
