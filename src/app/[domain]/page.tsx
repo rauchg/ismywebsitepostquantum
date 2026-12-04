@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Scanner } from "@/components/scanner";
@@ -72,6 +73,11 @@ export async function generateMetadata({ params }: DomainPageProps): Promise<Met
 
 const DESKTOP_AUTOFOCUS_SCRIPT = `(function(){try{if(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches){var el=document.getElementById('domain-input');var active=document.activeElement;if(el&&(!active||active===document.body||active===document.documentElement)){el.focus({preventScroll:true});if(el.value)el.setSelectionRange(el.value.length,el.value.length);}}}catch(e){}})();`;
 
+async function DomainReportScanner({ domain }: { domain: string }) {
+  const cached = await getCachedReport(domain);
+  return <Scanner initialDomain={domain} initialReport={cached} />;
+}
+
 export default async function DomainPage({ params }: DomainPageProps) {
   const { domain: rawParam } = await params;
   const clean = parseCleanDomain(rawParam);
@@ -79,11 +85,11 @@ export default async function DomainPage({ params }: DomainPageProps) {
     notFound();
   }
 
-  const cached = await getCachedReport(clean);
-
   return (
     <main>
-      <Scanner initialDomain={clean} initialReport={cached} />
+      <Suspense fallback={<Scanner initialDomain={clean} />}>
+        <DomainReportScanner domain={clean} />
+      </Suspense>
       <script dangerouslySetInnerHTML={{ __html: DESKTOP_AUTOFOCUS_SCRIPT }} />
     </main>
   );
