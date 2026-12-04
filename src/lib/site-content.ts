@@ -197,7 +197,20 @@ Connect any MCP client using Streamable HTTP without credentials:
 
 ### MCP Client Configuration
 
-Example JSON config for MCP hosts (Claude Code, Codex, Cursor, OpenCode, VS Code):
+fx:
+
+\`\`\`sh
+fx mcp add postquantum ${MCP_URL}
+\`\`\`
+
+Other CLI agents (Claude Code, Codex):
+
+\`\`\`sh
+claude mcp add --transport http postquantum ${MCP_URL}
+codex mcp add postquantum --url ${MCP_URL}
+\`\`\`
+
+Example JSON config for MCP hosts (Cursor, Claude Desktop, OpenCode, VS Code):
 
 \`\`\`json
 {
@@ -208,12 +221,6 @@ Example JSON config for MCP hosts (Claude Code, Codex, Cursor, OpenCode, VS Code
     }
   }
 }
-\`\`\`
-
-Claude Code CLI:
-
-\`\`\`sh
-claude mcp add --transport http postquantum ${MCP_URL}
 \`\`\`
 
 ### MCP Discovery Metadata

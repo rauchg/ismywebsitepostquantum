@@ -2,10 +2,52 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, Loader2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { MCP_URL } from "@/lib/site-content";
 import { ProviderMark } from "@/components/provider-logo";
+
+type McpAgentId = "fx" | "claude-code" | "codex" | "cursor" | "url";
+
+const MCP_AGENTS: { id: McpAgentId; label: string; snippet: string; multiline?: boolean }[] = [
+  {
+    id: "fx",
+    label: "fx",
+    snippet: `fx mcp add postquantum ${MCP_URL}`,
+  },
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    snippet: `claude mcp add --transport http postquantum ${MCP_URL}`,
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    snippet: `codex mcp add postquantum --url ${MCP_URL}`,
+  },
+  {
+    id: "cursor",
+    label: "Cursor / JSON",
+    multiline: true,
+    snippet: JSON.stringify(
+      {
+        mcpServers: {
+          postquantum: {
+            type: "http",
+            url: MCP_URL,
+          },
+        },
+      },
+      null,
+      2
+    ),
+  },
+  {
+    id: "url",
+    label: "Endpoint URL",
+    snippet: MCP_URL,
+  },
+];
 
 const PRESET_DOMAINS = [
   "vercel.com",
@@ -189,7 +231,8 @@ export function Scanner({
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<SiteScoreReport | null>(initialReport);
   const [copied, setCopied] = useState(false);
-  const [copiedMcp, setCopiedMcp] = useState<"url" | "cli" | null>(null);
+  const [mcpAgent, setMcpAgent] = useState<McpAgentId>("fx");
+  const [copiedMcp, setCopiedMcp] = useState(false);
   const [showWatermark, setShowWatermark] = useState(false);
   const [showMaxTooltip, setShowMaxTooltip] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -385,12 +428,14 @@ export function Scanner({
     }
   };
 
-  const handleCopyMcp = async (kind: "url" | "cli", value: string) => {
+  const activeMcpAgent = MCP_AGENTS.find((a) => a.id === mcpAgent) ?? MCP_AGENTS[0];
+
+  const handleCopyMcp = async (value: string) => {
     if (typeof window === "undefined") return;
     try {
       await navigator.clipboard.writeText(value);
-      setCopiedMcp(kind);
-      setTimeout(() => setCopiedMcp(null), 1800);
+      setCopiedMcp(true);
+      setTimeout(() => setCopiedMcp(false), 1800);
     } catch {
       // ignore
     }
@@ -519,78 +564,91 @@ export function Scanner({
         {!report && !loading && !error && (
           <div className="mt-6 space-y-8 border-t border-[#eaeaea] pt-6 sm:mt-14 sm:space-y-10 sm:pt-8">
             <section aria-labelledby="mcp-server-heading">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
                   id="mcp-server-heading"
                   className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]"
                 >
                   MCP Server &amp; Agent Access
                 </h2>
-                <Link
-                  href="/docs"
-                  className="text-[12px] text-[#666666] underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
-                >
-                  Docs &amp; OpenAPI
-                </Link>
+                <div className="flex items-center gap-3 text-[12px] text-[#666666]">
+                  <div className="relative inline-flex items-center">
+                    <select
+                      aria-label="Select MCP client"
+                      value={mcpAgent}
+                      onChange={(e) => {
+                        setMcpAgent(e.target.value as McpAgentId);
+                        setCopiedMcp(false);
+                      }}
+                      className="cursor-pointer appearance-none rounded bg-transparent py-0.5 pr-4 pl-1.5 font-mono text-[12px] text-[#666666] transition hover:text-[#171717] focus:text-[#171717] focus:outline-none"
+                    >
+                      {MCP_AGENTS.map((agent) => (
+                        <option key={agent.id} value={agent.id}>
+                          {agent.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-0.5 h-3 w-3 text-[#8f8f8f]"
+                    />
+                  </div>
+                  <span aria-hidden="true" className="text-[#e0e0e0]">
+                    /
+                  </span>
+                  <Link
+                    href="/docs"
+                    className="text-[#666666] underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                  >
+                    Docs &amp; OpenAPI
+                  </Link>
+                </div>
               </div>
               <p className="mt-2.5 text-[13px] leading-[1.6] text-[#666666]">
-                Check any domain directly from Claude Code, Codex, Cursor, or any Streamable HTTP
-                MCP client. Public, read-only, no API key required. Exposes{" "}
+                Check any domain directly from{" "}
+                <a
+                  href="https://fx.sh"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-[12px] text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+                >
+                  fx
+                </a>
+                , Claude Code, Codex, Cursor, or any Streamable HTTP MCP client. Public, read-only,
+                no API key required. Exposes{" "}
                 <code className="font-mono text-[12px] text-[#171717]">check_domain</code>,{" "}
                 <code className="font-mono text-[12px] text-[#171717]">get_scoring_methodology</code>,
                 and{" "}
                 <code className="font-mono text-[12px] text-[#171717]">get_developer_docs</code>.
               </p>
 
-              <div className="mt-3 space-y-2">
-                <div className="flex items-center justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
-                  <code className="truncate font-mono text-[12px] text-[#171717]">{MCP_URL}</code>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyMcp("url", MCP_URL)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
-                  >
-                    {copiedMcp === "url" ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy URL
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
-                  <code className="truncate font-mono text-[12px] text-[#444444]">
-                    {`claude mcp add --transport http postquantum ${MCP_URL}`}
+              <div className="mt-3 flex items-start justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
+                {activeMcpAgent.multiline ? (
+                  <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] leading-[1.55] text-[#171717]">
+                    <code>{activeMcpAgent.snippet}</code>
+                  </pre>
+                ) : (
+                  <code className="min-w-0 flex-1 self-center truncate font-mono text-[12px] text-[#171717]">
+                    {activeMcpAgent.snippet}
                   </code>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleCopyMcp(
-                        "cli",
-                        `claude mcp add --transport http postquantum ${MCP_URL}`
-                      )
-                    }
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
-                  >
-                    {copiedMcp === "cli" ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy CLI
-                      </>
-                    )}
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleCopyMcp(activeMcpAgent.snippet)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
+                >
+                  {copiedMcp ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
               </div>
             </section>
 
