@@ -39,7 +39,7 @@ export function buildAiCatalog() {
     specVersion: "1.0",
     entries: [
       {
-        identifier: "urn:air:ismywebsitepostquantum.vercel.app:mcp:postquantum",
+        identifier: "urn:air:ismywebsitepostquantum.vercel.app:mcp:is-postquantum",
         type: "application/mcp-server-card+json",
         url: `${SITE_URL}/mcp/server-card`,
       },

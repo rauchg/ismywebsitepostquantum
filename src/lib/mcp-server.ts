@@ -319,7 +319,7 @@ export const mcpHandler = createMcpHandler(
     );
 
     server.registerResource(
-      "postquantum-server-card",
+      "is-postquantum-server-card",
       "mcp://server-card.json",
       {
         title: "Is my website post-quantum? MCP server card",
@@ -338,8 +338,8 @@ export const mcpHandler = createMcpHandler(
     );
 
     server.registerResource(
-      "postquantum-methodology",
-      "postquantum://methodology",
+      "is-postquantum-methodology",
+      "is-postquantum://methodology",
       {
         title: "Post-quantum TLS scoring methodology",
         description:
@@ -358,8 +358,8 @@ export const mcpHandler = createMcpHandler(
     );
 
     server.registerResource(
-      "postquantum-docs",
-      "postquantum://docs",
+      "is-postquantum-docs",
+      "is-postquantum://docs",
       {
         title: "Developer documentation",
         description: "Streamable HTTP MCP server, REST API, OpenAPI, and Markdown negotiation docs.",

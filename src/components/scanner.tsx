@@ -12,10 +12,79 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Check, Copy, Loader2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { MCP_URL } from "@/lib/site-content";
 import { ProviderMark } from "@/components/provider-logo";
+
+type McpAgentId = "fx" | "claude-code" | "codex" | "cursor" | "url";
+
+const MCP_AGENTS: { id: McpAgentId; label: string; snippet: string; multiline?: boolean }[] = [
+  {
+    id: "fx",
+    label: "fx",
+    snippet: `fx mcp add is-postquantum ${MCP_URL}`,
+  },
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    snippet: `claude mcp add --transport http is-postquantum ${MCP_URL}`,
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    snippet: `codex mcp add is-postquantum --url ${MCP_URL}`,
+  },
+  {
+    id: "cursor",
+    label: "Cursor / JSON",
+    multiline: true,
+    snippet: JSON.stringify(
+      {
+        mcpServers: {
+          "is-postquantum": {
+            type: "http",
+            url: MCP_URL,
+          },
+        },
+      },
+      null,
+      2
+    ),
+  },
+  {
+    id: "url",
+    label: "Endpoint URL",
+    snippet: MCP_URL,
+  },
+];
+
+function SourceLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="group font-medium text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+    >
+      {children}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 12 12"
+        fill="none"
+        className="ml-0.5 inline-block h-[10px] w-[10px] -translate-y-[1px] text-[#8f8f8f] transition group-hover:text-[#171717]"
+      >
+        <path
+          d="M3.5 8.5L8.5 3.5M4.25 3.5H8.5V7.75"
+          stroke="currentColor"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </a>
+  );
+}
 
 const PRESET_DOMAINS = [
   "vercel.com",
@@ -876,6 +945,27 @@ function SuspendedCheckResult({
   );
 }
 
+const CLIENT_REPORT_CACHE = new Map<string, SiteScoreReport>();
+
+function parseDomainFromLocation(): string | null {
+  if (typeof window === "undefined") return null;
+  const pathname = window.location.pathname;
+  if (pathname && pathname !== "/") {
+    const segments = pathname.split("/").filter(Boolean);
+    if (segments.length === 1) {
+      try {
+        const decoded = decodeURIComponent(segments[0]).trim().toLowerCase();
+        if (decoded && decoded.includes(".")) return decoded;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  const q = new URLSearchParams(window.location.search).get("domain")?.trim();
+  return q ? q.toLowerCase().replace(/^https?:\/\//, "").split("/")[0] : null;
+}
+
 export function Scanner({
   initialDomain,
   initialReport = null,
@@ -883,13 +973,17 @@ export function Scanner({
   initialDomain?: string;
   initialReport?: SiteScoreReport | null;
 }) {
+  if (initialReport) {
+    CLIENT_REPORT_CACHE.set(initialReport.domain.toLowerCase(), initialReport);
+  }
   const [activeDomain, setActiveDomain] = useState<string>(initialDomain ?? "");
   const [loading, setLoading] = useState(Boolean(initialDomain && !initialReport));
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<SiteScoreReport | null>(initialReport);
   const [checkPromise, setCheckPromise] = useState<Promise<CheckOutcome> | null>(null);
   const [copied, setCopied] = useState(false);
-  const [copiedMcp, setCopiedMcp] = useState<"url" | "cli" | null>(null);
+  const [mcpAgent, setMcpAgent] = useState<McpAgentId>("fx");
+  const [copiedMcp, setCopiedMcp] = useState(false);
   const [showWatermark, setShowWatermark] = useState(false);
   const [showMaxTooltip, setShowMaxTooltip] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -978,71 +1072,128 @@ export function Scanner({
     };
   }, [flashWatermark]);
 
-  const runCheck = useCallback((targetDomain: string, updateUrl = true) => {
-    const trimmed = targetDomain.trim();
-    if (!trimmed) return;
-
+  const resetToHome = useCallback((pushHistory: boolean) => {
     abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
     if (inputRef.current) {
-      inputRef.current.value = trimmed;
+      inputRef.current.value = "";
     }
-    const clean = trimmed
-      .toLowerCase()
-      .replace(/^https?:\/\//, "")
-      .split("/")[0];
-
-    setActiveDomain(clean);
-    setLoading(true);
-    setError(null);
+    setActiveDomain("");
+    setCheckPromise(null);
     setReport(null);
+    setError(null);
+    setLoading(false);
     setCopied(false);
     setShowMaxTooltip(false);
-
-    if (updateUrl && typeof window !== "undefined") {
-      window.history.replaceState({}, "", `/${encodeURIComponent(clean)}`);
-      document.title = `${clean} - Is my website post-quantum?`;
+    if (typeof window !== "undefined") {
+      if (pushHistory && window.location.pathname !== "/") {
+        window.history.pushState(null, "", "/");
+      }
+      document.title = "Is my website post-quantum?";
+      if (pushHistory && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
     }
+  }, []);
 
-    const promise = (async (): Promise<CheckOutcome> => {
-      try {
-        const res = await fetch("/api/check", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ domain: trimmed }),
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Unable to scan this domain.");
+  const runCheck = useCallback(
+    (targetDomain: string, historyMode: "push" | "replace" | "none" = "push") => {
+      const trimmed = targetDomain.trim();
+      if (!trimmed) return;
+
+      const clean = trimmed
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .split("/")[0];
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      if (inputRef.current) {
+        inputRef.current.value = clean || trimmed;
+      }
+
+      if (historyMode !== "none" && typeof window !== "undefined" && clean) {
+        const nextPath = `/${encodeURIComponent(clean)}`;
+        if (historyMode === "push" && window.location.pathname !== nextPath) {
+          window.history.pushState(null, "", nextPath);
+        } else if (
+          historyMode === "replace" &&
+          (window.location.pathname !== nextPath || window.location.search)
+        ) {
+          window.history.replaceState(null, "", nextPath);
         }
-        const nextReport = data as SiteScoreReport;
-        if (controller.signal.aborted) {
-          return { kind: "aborted" };
-        }
-        setReport(nextReport);
-        if (typeof document !== "undefined") {
-          document.title = `${nextReport.domain} - Is my website post-quantum?`;
-        }
-        return { kind: "success", report: nextReport };
-      } catch (err) {
-        if ((err as Error).name === "AbortError" || controller.signal.aborted) {
-          return { kind: "aborted" };
-        }
-        const message = err instanceof Error ? err.message : "Failed to inspect domain.";
-        setError(message);
-        return { kind: "error", message };
-      } finally {
-        if (!controller.signal.aborted) {
+        document.title = `${clean} - Is my website post-quantum?`;
+      }
+
+      // Instant restore when navigating back/forward to a previously scanned domain
+      if (historyMode === "none" && clean) {
+        const memCached = CLIENT_REPORT_CACHE.get(clean);
+        if (memCached) {
+          setActiveDomain(clean);
+          setCheckPromise(null);
+          setReport(memCached);
+          setError(null);
           setLoading(false);
+          setCopied(false);
+          setShowMaxTooltip(false);
+          if (typeof document !== "undefined") {
+            document.title = `${memCached.domain} - Is my website post-quantum?`;
+          }
+          return;
         }
       }
-    })();
 
-    setCheckPromise(promise);
-  }, []);
+      setActiveDomain(clean);
+      setLoading(true);
+      setError(null);
+      setReport(null);
+      setCopied(false);
+      setShowMaxTooltip(false);
+
+      const promise = (async (): Promise<CheckOutcome> => {
+        try {
+          const res = await fetch("/api/check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ domain: trimmed }),
+            signal: controller.signal,
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Unable to scan this domain.");
+          }
+          const nextReport = data as SiteScoreReport;
+          if (controller.signal.aborted) {
+            return { kind: "aborted" };
+          }
+          CLIENT_REPORT_CACHE.set(nextReport.domain.toLowerCase(), nextReport);
+          if (clean) {
+            CLIENT_REPORT_CACHE.set(clean, nextReport);
+          }
+          setReport(nextReport);
+          if (typeof document !== "undefined") {
+            document.title = `${nextReport.domain} - Is my website post-quantum?`;
+          }
+          return { kind: "success", report: nextReport };
+        } catch (err) {
+          if ((err as Error).name === "AbortError" || controller.signal.aborted) {
+            return { kind: "aborted" };
+          }
+          const message = err instanceof Error ? err.message : "Failed to inspect domain.";
+          setError(message);
+          return { kind: "error", message };
+        } finally {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        }
+      })();
+
+      setCheckPromise(promise);
+    },
+    []
+  );
 
   useEffect(() => {
     const el = inputRef.current;
@@ -1071,12 +1222,39 @@ export function Scanner({
     const currentValue = el?.value.trim() ?? "";
     if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
       if (!initialReport) {
-        runCheck(autoDomain, Boolean(queryDomain));
+        runCheck(autoDomain, queryDomain ? "replace" : "none");
       }
     } else if (initialDomain) {
       setLoading(false);
+    } else {
+      // Returned to / via Next.js router back/forward navigation
+      setActiveDomain("");
+      setCheckPromise(null);
+      setReport(null);
+      setError(null);
+      setLoading(false);
+      if (el && el.value) {
+        el.value = "";
+      }
+      if (typeof document !== "undefined") {
+        document.title = "Is my website post-quantum?";
+      }
     }
   }, [initialDomain, initialReport, runCheck]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const nextDomain = parseDomainFromLocation();
+      if (!nextDomain) {
+        resetToHome(false);
+      } else {
+        runCheck(nextDomain, "none");
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [resetToHome, runCheck]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1085,7 +1263,7 @@ export function Scanner({
       inputRef.current?.focus();
       return;
     }
-    runCheck(rawValue);
+    runCheck(rawValue, "push");
   };
 
   const handleCopyShare = async (targetDomain: string) => {
@@ -1100,12 +1278,14 @@ export function Scanner({
     }
   };
 
-  const handleCopyMcp = async (kind: "url" | "cli", value: string) => {
+  const activeMcpAgent = MCP_AGENTS.find((a) => a.id === mcpAgent) ?? MCP_AGENTS[0];
+
+  const handleCopyMcp = async (value: string) => {
     if (typeof window === "undefined") return;
     try {
       await navigator.clipboard.writeText(value);
-      setCopiedMcp(kind);
-      setTimeout(() => setCopiedMcp(null), 1800);
+      setCopiedMcp(true);
+      setTimeout(() => setCopiedMcp(false), 1800);
     } catch {
       // ignore
     }
@@ -1113,24 +1293,7 @@ export function Scanner({
 
   const handleReset = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
-    abortRef.current?.abort();
-    if (inputRef.current) {
-      inputRef.current.value = "";
-    }
-    setActiveDomain("");
-    setCheckPromise(null);
-    setReport(null);
-    setError(null);
-    setLoading(false);
-    setCopied(false);
-    setShowMaxTooltip(false);
-    if (typeof window !== "undefined") {
-      window.history.replaceState({}, "", "/");
-      document.title = "Is my website post-quantum?";
-      if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
-        inputRef.current?.focus({ preventScroll: true });
-      }
-    }
+    resetToHome(true);
   };
 
   return (
@@ -1146,17 +1309,9 @@ export function Scanner({
             Is my website post-quantum?
           </a>
         </h1>
-        <p className="mx-auto mt-2 max-w-lg text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
-          Check whether a domain protects visitor traffic with hybrid post-quantum TLS (
-          <a
-            href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange"
-            target="_blank"
-            rel="noreferrer"
-            className="font-mono text-[13px] text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
-          >
-            X25519MLKEM768
-          </a>
-          ) and inspect its certificate chain.
+        <p className="mx-auto mt-2 max-w-lg text-balance text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
+          Superintelligence is challenging cryptography. Check if your website traffic is protected
+          from state-of-the-art quantum attacks.
         </p>
 
         {/* Centered Search Input */}
@@ -1218,78 +1373,85 @@ export function Scanner({
         {!checkPromise && !report && !loading && !error && (
           <div className="mt-6 space-y-8 border-t border-[#eaeaea] pt-6 sm:mt-14 sm:space-y-10 sm:pt-8">
             <section aria-labelledby="mcp-server-heading">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
                   id="mcp-server-heading"
                   className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]"
                 >
                   MCP Server &amp; Agent Access
                 </h2>
-                <Link
-                  href="/docs"
-                  className="text-[12px] text-[#666666] underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
-                >
-                  Docs &amp; OpenAPI
-                </Link>
+                <div className="flex items-center gap-3 text-[12px] text-[#666666]">
+                  <div className="relative inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[#666666] transition hover:bg-[#f5f5f5] hover:text-[#171717] focus-within:bg-[#f5f5f5] focus-within:text-[#171717]">
+                    <span className="font-mono text-[12px]">{activeMcpAgent.label}</span>
+                    <ChevronDown aria-hidden="true" className="h-3 w-3 text-[#8f8f8f]" />
+                    <select
+                      aria-label="Select MCP client"
+                      value={mcpAgent}
+                      onChange={(e) => {
+                        setMcpAgent(e.target.value as McpAgentId);
+                        setCopiedMcp(false);
+                      }}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    >
+                      {MCP_AGENTS.map((agent) => (
+                        <option key={agent.id} value={agent.id}>
+                          {agent.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <span aria-hidden="true" className="text-[#e0e0e0]">
+                    /
+                  </span>
+                  <Link
+                    href="/docs"
+                    className="text-[#666666] underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                  >
+                    Docs &amp; OpenAPI
+                  </Link>
+                </div>
               </div>
               <p className="mt-2.5 text-[13px] leading-[1.6] text-[#666666]">
-                Check any domain directly from Claude Code, Codex, Cursor, or any Streamable HTTP
-                MCP client. Public, read-only, no API key required. Exposes{" "}
+                Check any domain directly from{" "}
+                <a
+                  href="https://fx.sh"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-[12px] text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+                >
+                  fx
+                </a>
+                , Claude Code, Codex, Cursor, or any Streamable HTTP MCP client. Public, read-only,
+                no API key required. Exposes{" "}
                 <code className="font-mono text-[12px] text-[#171717]">check_domain</code>,{" "}
                 <code className="font-mono text-[12px] text-[#171717]">get_scoring_methodology</code>,
                 and{" "}
                 <code className="font-mono text-[12px] text-[#171717]">get_developer_docs</code>.
               </p>
 
-              <div className="mt-3 space-y-2">
-                <div className="flex items-center justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
-                  <code className="truncate font-mono text-[12px] text-[#171717]">{MCP_URL}</code>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyMcp("url", MCP_URL)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
-                  >
-                    {copiedMcp === "url" ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy URL
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
-                  <code className="truncate font-mono text-[12px] text-[#444444]">
-                    {`claude mcp add --transport http postquantum ${MCP_URL}`}
+              <div className="mt-3 flex items-start justify-between gap-2 rounded-md border border-[#eaeaea] bg-[#fafafa] px-3 py-2">
+                {activeMcpAgent.multiline ? (
+                  <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-[12px] leading-[1.55] text-[#171717]">
+                    <code>{activeMcpAgent.snippet}</code>
+                  </pre>
+                ) : (
+                  <code className="min-w-0 flex-1 self-center truncate font-mono text-[12px] text-[#171717]">
+                    {activeMcpAgent.snippet}
                   </code>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleCopyMcp(
-                        "cli",
-                        `claude mcp add --transport http postquantum ${MCP_URL}`
-                      )
-                    }
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
-                  >
-                    {copiedMcp === "cli" ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy CLI
-                      </>
-                    )}
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleCopyMcp(activeMcpAgent.snippet)}
+                  aria-label={copiedMcp ? "Copied" : "Copy"}
+                  title={copiedMcp ? "Copied" : "Copy"}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
+                >
+                  {copiedMcp ? (
+                    <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
               </div>
             </section>
 
@@ -1314,11 +1476,9 @@ export function Scanner({
                     Traffic Encryption (60 pts)
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Sends a real raw TLS 1.3 ClientHello with a genuine{" "}
-                    <code className="font-mono text-[12px] text-[#333333]">X25519MLKEM768</code>{" "}
-                    key share (NIST FIPS 203 / RFC 10024), parses ServerHello and HelloRetryRequest
-                    directly from the wire, and probes TLS 1.0/1.1 fallbacks and non-PFS static RSA
-                    key exchange in parallel.
+                    Tests live TLS 1.3 handshakes for hybrid post-quantum key exchange (
+                    <code className="font-mono text-[12px] text-[#333333]">X25519MLKEM768</code>),
+                    plus TLS 1.0/1.1 fallbacks and static RSA.
                   </p>
                 </div>
                 <div>
@@ -1326,10 +1486,70 @@ export function Scanner({
                     Certificates (40 pts)
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Inspects every presented X.509 DER certificate (leaf, intermediates, and root),
-                    scores the weakest non-root key, checks leaf lifetimes against the CA/Browser
-                    Forum schedule, and flags ECDSA P-256 CAs ahead of Chrome&apos;s March 15, 2027
-                    distrust cutoff.
+                    Checks the full X.509 chain for key strength, rotation lifetime, and ECDSA P-256
+                    CAs losing Chrome trust on March 15, 2027.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section
+              aria-labelledby="why-important-heading"
+              className="border-t border-[#eaeaea] pt-6"
+            >
+              <h2
+                id="why-important-heading"
+                className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]"
+              >
+                Why this is important
+              </h2>
+              <div className="mt-3 grid gap-5 sm:grid-cols-3">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Harvest now, decrypt later
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Encrypted traffic{" "}
+                    <strong className="font-medium text-[#171717]">recorded today</strong> can be
+                    decrypted by future quantum computers unless connections negotiate{" "}
+                    <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">
+                      ML-KEM
+                    </SourceLink>{" "}
+                    (per the{" "}
+                    <SourceLink href="https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF">
+                      NSA advisory
+                    </SourceLink>
+                    ).
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Chrome P-256 CA cutoff
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Starting{" "}
+                    <strong className="font-medium text-[#171717]">March 15, 2027</strong>,{" "}
+                    <SourceLink href="https://blog.google/security/keeping-https-connections-safe-in-chrome/">
+                      Chrome stops trusting ECDSA P-256 CA keys
+                    </SourceLink>{" "}
+                    and shows visitors a full-page warning.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Faster cert rotation
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    <SourceLink href="https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/">
+                      Max certificate lifetimes
+                    </SourceLink>{" "}
+                    drop to <strong className="font-medium text-[#171717]">100 days</strong> in
+                    March 2027 and <strong className="font-medium text-[#171717]">47 days</strong>{" "}
+                    in 2029 ahead of{" "}
+                    <SourceLink href="https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/">
+                      Merkle Tree Certificates
+                    </SourceLink>
+                    .
                   </p>
                 </div>
               </div>
