@@ -720,18 +720,14 @@ export function Scanner({
                 <button
                   type="button"
                   onClick={() => void handleCopyMcp(activeMcpAgent.snippet)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
+                  aria-label={copiedMcp ? "Copied" : "Copy"}
+                  title={copiedMcp ? "Copied" : "Copy"}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#666666] transition hover:bg-[#efefef] hover:text-[#171717]"
                 >
                   {copiedMcp ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                      Copied
-                    </>
+                    <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
                   ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy
-                    </>
+                    <Copy className="h-3.5 w-3.5" />
                   )}
                 </button>
               </div>
