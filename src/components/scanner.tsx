@@ -220,6 +220,27 @@ function dotColor(status: "pass" | "info" | "warn" | "fail") {
   }
 }
 
+const CLIENT_REPORT_CACHE = new Map<string, SiteScoreReport>();
+
+function parseDomainFromLocation(): string | null {
+  if (typeof window === "undefined") return null;
+  const pathname = window.location.pathname;
+  if (pathname && pathname !== "/") {
+    const segments = pathname.split("/").filter(Boolean);
+    if (segments.length === 1) {
+      try {
+        const decoded = decodeURIComponent(segments[0]).trim().toLowerCase();
+        if (decoded && decoded.includes(".")) return decoded;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  const q = new URLSearchParams(window.location.search).get("domain")?.trim();
+  return q ? q.toLowerCase().replace(/^https?:\/\//, "").split("/")[0] : null;
+}
+
 export function Scanner({
   initialDomain,
   initialReport = null,
@@ -227,6 +248,9 @@ export function Scanner({
   initialDomain?: string;
   initialReport?: SiteScoreReport | null;
 }) {
+  if (initialReport) {
+    CLIENT_REPORT_CACHE.set(initialReport.domain.toLowerCase(), initialReport);
+  }
   const [loading, setLoading] = useState(Boolean(initialDomain && !initialReport));
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<SiteScoreReport | null>(initialReport);
@@ -321,56 +345,109 @@ export function Scanner({
     };
   }, [flashWatermark]);
 
-  const runCheck = useCallback(async (targetDomain: string, updateUrl = true) => {
-    const trimmed = targetDomain.trim();
-    if (!trimmed) return;
-
+  const resetToHome = useCallback((pushHistory: boolean) => {
     abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
     if (inputRef.current) {
-      inputRef.current.value = trimmed;
+      inputRef.current.value = "";
     }
-    setLoading(true);
+    setReport(null);
     setError(null);
+    setLoading(false);
+    setCopied(false);
     setShowMaxTooltip(false);
+    if (typeof window !== "undefined") {
+      if (pushHistory && window.location.pathname !== "/") {
+        window.history.pushState(null, "", "/");
+      }
+      document.title = "Is my website post-quantum?";
+      if (pushHistory && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
+    }
+  }, []);
 
-    if (updateUrl && typeof window !== "undefined") {
+  const runCheck = useCallback(
+    async (targetDomain: string, historyMode: "push" | "replace" | "none" = "push") => {
+      const trimmed = targetDomain.trim();
+      if (!trimmed) return;
+
       const clean = trimmed
         .toLowerCase()
         .replace(/^https?:\/\//, "")
         .split("/")[0];
-      window.history.replaceState({}, "", `/${encodeURIComponent(clean)}`);
-      document.title = `${clean} - Is my website post-quantum?`;
-    }
 
-    try {
-      const res = await fetch("/api/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain: trimmed }),
-        signal: controller.signal,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to scan this domain.");
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      if (inputRef.current) {
+        inputRef.current.value = clean || trimmed;
       }
-      const nextReport = data as SiteScoreReport;
-      setReport(nextReport);
-      if (typeof document !== "undefined") {
-        document.title = `${nextReport.domain} - Is my website post-quantum?`;
+
+      if (historyMode !== "none" && typeof window !== "undefined" && clean) {
+        const nextPath = `/${encodeURIComponent(clean)}`;
+        if (historyMode === "push" && window.location.pathname !== nextPath) {
+          window.history.pushState(null, "", nextPath);
+        } else if (
+          historyMode === "replace" &&
+          (window.location.pathname !== nextPath || window.location.search)
+        ) {
+          window.history.replaceState(null, "", nextPath);
+        }
+        document.title = `${clean} - Is my website post-quantum?`;
       }
-    } catch (err) {
-      if ((err as Error).name === "AbortError") return;
-      setReport(null);
-      setError(err instanceof Error ? err.message : "Failed to inspect domain.");
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
+
+      // Instant restore when navigating back/forward to a previously scanned domain
+      if (historyMode === "none" && clean) {
+        const memCached = CLIENT_REPORT_CACHE.get(clean);
+        if (memCached) {
+          setReport(memCached);
+          setError(null);
+          setLoading(false);
+          setShowMaxTooltip(false);
+          if (typeof document !== "undefined") {
+            document.title = `${memCached.domain} - Is my website post-quantum?`;
+          }
+          return;
+        }
       }
-    }
-  }, []);
+
+      setLoading(true);
+      setError(null);
+      setShowMaxTooltip(false);
+
+      try {
+        const res = await fetch("/api/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domain: trimmed }),
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Unable to scan this domain.");
+        }
+        const nextReport = data as SiteScoreReport;
+        CLIENT_REPORT_CACHE.set(nextReport.domain.toLowerCase(), nextReport);
+        if (clean) {
+          CLIENT_REPORT_CACHE.set(clean, nextReport);
+        }
+        setReport(nextReport);
+        if (typeof document !== "undefined") {
+          document.title = `${nextReport.domain} - Is my website post-quantum?`;
+        }
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setReport(null);
+        setError(err instanceof Error ? err.message : "Failed to inspect domain.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const el = inputRef.current;
@@ -399,12 +476,37 @@ export function Scanner({
     const currentValue = el?.value.trim() ?? "";
     if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
       if (!initialReport) {
-        void runCheck(autoDomain, Boolean(queryDomain));
+        void runCheck(autoDomain, queryDomain ? "replace" : "none");
       }
     } else if (initialDomain) {
       setLoading(false);
+    } else {
+      // Returned to / via Next.js router back/forward navigation
+      setReport(null);
+      setError(null);
+      setLoading(false);
+      if (el && el.value) {
+        el.value = "";
+      }
+      if (typeof document !== "undefined") {
+        document.title = "Is my website post-quantum?";
+      }
     }
   }, [initialDomain, initialReport, runCheck]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const nextDomain = parseDomainFromLocation();
+      if (!nextDomain) {
+        resetToHome(false);
+      } else {
+        void runCheck(nextDomain, "none");
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [resetToHome, runCheck]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -413,7 +515,7 @@ export function Scanner({
       inputRef.current?.focus();
       return;
     }
-    void runCheck(rawValue);
+    void runCheck(rawValue, "push");
   };
 
   const handleCopyShare = async () => {
@@ -443,22 +545,7 @@ export function Scanner({
 
   const handleReset = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
-    abortRef.current?.abort();
-    if (inputRef.current) {
-      inputRef.current.value = "";
-    }
-    setReport(null);
-    setError(null);
-    setLoading(false);
-    setCopied(false);
-    setShowMaxTooltip(false);
-    if (typeof window !== "undefined") {
-      window.history.replaceState({}, "", "/");
-      document.title = "Is my website post-quantum?";
-      if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
-        inputRef.current?.focus({ preventScroll: true });
-      }
-    }
+    resetToHome(true);
   };
 
   return (
@@ -671,11 +758,9 @@ export function Scanner({
                     Traffic Encryption (60 pts)
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Sends a real raw TLS 1.3 ClientHello with a genuine{" "}
-                    <code className="font-mono text-[12px] text-[#333333]">X25519MLKEM768</code>{" "}
-                    key share (NIST FIPS 203 / RFC 10024), parses ServerHello and HelloRetryRequest
-                    directly from the wire, and probes TLS 1.0/1.1 fallbacks and non-PFS static RSA
-                    key exchange in parallel.
+                    Tests live TLS 1.3 handshakes for hybrid post-quantum key exchange (
+                    <code className="font-mono text-[12px] text-[#333333]">X25519MLKEM768</code>),
+                    plus TLS 1.0/1.1 fallbacks and static RSA.
                   </p>
                 </div>
                 <div>
@@ -683,10 +768,49 @@ export function Scanner({
                     Certificates (40 pts)
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Inspects every presented X.509 DER certificate (leaf, intermediates, and root),
-                    scores the weakest non-root key, checks leaf lifetimes against the CA/Browser
-                    Forum schedule, and flags ECDSA P-256 CAs ahead of Chrome&apos;s March 15, 2027
-                    distrust cutoff.
+                    Checks the full X.509 chain for key strength, rotation lifetime, and ECDSA P-256
+                    CAs losing Chrome trust on March 15, 2027.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section
+              aria-labelledby="why-important-heading"
+              className="border-t border-[#eaeaea] pt-6"
+            >
+              <h2
+                id="why-important-heading"
+                className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]"
+              >
+                Why this is important
+              </h2>
+              <div className="mt-3 grid gap-5 sm:grid-cols-3">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Harvest now, decrypt later
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Encrypted traffic recorded today can be decrypted by future quantum computers
+                    unless connections use ML-KEM.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Chrome P-256 CA cutoff
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Starting March 15, 2027, Chrome stops trusting ECDSA P-256 CA keys and shows
+                    visitors a full-page warning.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#171717]">
+                    Faster cert rotation
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
+                    Max certificate lifetimes drop to 100 days in March 2027 and 47 days in 2029 as
+                    browsers move toward Merkle Tree Certificates.
                   </p>
                 </div>
               </div>
