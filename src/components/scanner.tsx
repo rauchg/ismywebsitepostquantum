@@ -814,13 +814,13 @@ export function Scanner({
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
                     Traffic <strong className="font-semibold text-[#666666]">recorded today</strong>{" "}
-                    can be decrypted by future quantum computers without{" "}
+                    can be decrypted later without{" "}
                     <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">ML-KEM</SourceLink>{" "}
-                    per{" "}
+                    (per{" "}
                     <SourceLink href="https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF">
                       NSA guidance
                     </SourceLink>
-                    .
+                    ).
                   </p>
                 </div>
                 <div>
