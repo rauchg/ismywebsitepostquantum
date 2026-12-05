@@ -59,29 +59,36 @@ const MCP_AGENTS: { id: McpAgentId; label: string; snippet: string; multiline?: 
   },
 ];
 
-function SourceLink({ href, children }: { href: string; children: React.ReactNode }) {
+function SourceLink({ href, children }: { href: string; children: string }) {
+  const lastSpace = children.lastIndexOf(" ");
+  const leading = lastSpace >= 0 ? children.slice(0, lastSpace + 1) : "";
+  const trailing = lastSpace >= 0 ? children.slice(lastSpace + 1) : children;
+
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="group font-medium text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+      className="group font-medium text-[#666666] underline decoration-[#dcdcdc] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
     >
-      {children}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 12 12"
-        fill="none"
-        className="ml-0.5 inline-block h-[10px] w-[10px] -translate-y-[1px] text-[#8f8f8f] transition group-hover:text-[#171717]"
-      >
-        <path
-          d="M3.5 8.5L8.5 3.5M4.25 3.5H8.5V7.75"
-          stroke="currentColor"
-          strokeWidth="1.35"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      {leading}
+      <span className="whitespace-nowrap">
+        {trailing}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          fill="none"
+          className="ml-0.5 inline-block h-[10px] w-[10px] -translate-y-[1px] text-[#a3a3a3] transition group-hover:text-[#171717]"
+        >
+          <path
+            d="M3.5 8.5L8.5 3.5M4.25 3.5H8.5V7.75"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
     </a>
   );
 }
@@ -1519,15 +1526,12 @@ export function Scanner({
                     Harvest now, decrypt later
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Encrypted traffic{" "}
-                    <strong className="font-medium text-[#171717]">recorded today</strong> can be
-                    decrypted by future quantum computers unless connections negotiate{" "}
-                    <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">
-                      ML-KEM
-                    </SourceLink>{" "}
-                    (per the{" "}
+                    Traffic <strong className="font-semibold text-[#666666]">recorded today</strong>{" "}
+                    can be decrypted later without{" "}
+                    <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">ML-KEM</SourceLink>{" "}
+                    (per{" "}
                     <SourceLink href="https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF">
-                      NSA advisory
+                      NSA guidance
                     </SourceLink>
                     ).
                   </p>
@@ -1537,10 +1541,10 @@ export function Scanner({
                     Chrome P-256 CA cutoff
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
-                    Starting{" "}
-                    <strong className="font-medium text-[#171717]">March 15, 2027</strong>,{" "}
+                    Starting <strong className="font-semibold text-[#666666]">March 15, 2027</strong>
+                    ,{" "}
                     <SourceLink href="https://blog.google/security/keeping-https-connections-safe-in-chrome/">
-                      Chrome stops trusting ECDSA P-256 CA keys
+                      Chrome distrusts P-256 CA keys
                     </SourceLink>{" "}
                     and shows visitors a full-page warning.
                   </p>
@@ -1551,13 +1555,13 @@ export function Scanner({
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
                     <SourceLink href="https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/">
-                      Max certificate lifetimes
+                      Max cert lifetimes
                     </SourceLink>{" "}
-                    drop to <strong className="font-medium text-[#171717]">100 days</strong> in
-                    March 2027 and <strong className="font-medium text-[#171717]">47 days</strong>{" "}
-                    in 2029 ahead of{" "}
+                    drop to <strong className="font-semibold text-[#666666]">100 days</strong> in
+                    2027 and <strong className="font-semibold text-[#666666]">47 days</strong> in
+                    2029 ahead of{" "}
                     <SourceLink href="https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/">
-                      Merkle Tree Certificates
+                      Merkle Tree Certs
                     </SourceLink>
                     .
                   </p>
@@ -1679,7 +1683,7 @@ export function Scanner({
             llms.txt
           </a>
         </nav>
-        <p className="mx-auto mt-3 max-w-xl text-[13px] leading-[1.6] text-[#666666]">
+        <p className="mx-auto mt-3 max-w-xl text-balance text-[13px] leading-[1.6] text-[#666666]">
           Scores combine traffic encryption (60 pts) and X.509 certificate chain readiness (40 pts)
           based on observable network checks (
           <Link
@@ -1688,8 +1692,10 @@ export function Scanner({
           >
             scoring table
           </Link>
-          ). This check is open source and derived from the best available information. MIT
-          licensed and contributions welcome on{" "}
+          ). This check is open source and derived from the best available information.
+        </p>
+        <p className="mx-auto mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
+          MIT licensed and contributions welcome on{" "}
           <a
             href="https://github.com/rauchg/ismywebsitepostquantum"
             target="_blank"
