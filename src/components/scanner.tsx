@@ -969,16 +969,20 @@ function parseDomainFromLocation(): string | null {
 export function Scanner({
   initialDomain,
   initialReport = null,
+  initialError = null,
 }: {
   initialDomain?: string;
   initialReport?: SiteScoreReport | null;
+  initialError?: string | null;
 }) {
   if (initialReport) {
     CLIENT_REPORT_CACHE.set(initialReport.domain.toLowerCase(), initialReport);
   }
   const [activeDomain, setActiveDomain] = useState<string>(initialDomain ?? "");
-  const [loading, setLoading] = useState(Boolean(initialDomain && !initialReport));
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(
+    Boolean(initialDomain && !initialReport && !initialError)
+  );
+  const [error, setError] = useState<string | null>(initialError);
   const [report, setReport] = useState<SiteScoreReport | null>(initialReport);
   const [checkPromise, setCheckPromise] = useState<Promise<CheckOutcome> | null>(null);
   const [copied, setCopied] = useState(false);
@@ -1221,7 +1225,7 @@ export function Scanner({
     // If the user already typed a different domain before hydration, do not clobber it with initialDomain
     const currentValue = el?.value.trim() ?? "";
     if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
-      if (!initialReport) {
+      if (!initialReport && !initialError) {
         runCheck(autoDomain, queryDomain ? "replace" : "none");
       }
     } else if (initialDomain) {
@@ -1240,7 +1244,7 @@ export function Scanner({
         document.title = "Is my website post-quantum?";
       }
     }
-  }, [initialDomain, initialReport, runCheck]);
+  }, [initialDomain, initialReport, initialError, runCheck]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -1355,14 +1359,20 @@ export function Scanner({
         {/* Minimal Preset Links */}
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5 sm:gap-y-1">
           {PRESET_DOMAINS.map((d) => (
-            <button
+            <a
               key={d}
-              type="button"
-              onClick={() => void runCheck(d)}
+              href={`/${d}`}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                  return;
+                }
+                e.preventDefault();
+                runCheck(d, "push");
+              }}
               className="whitespace-nowrap py-1 font-mono text-[12px] text-[#666666] underline-offset-4 transition hover:text-[#171717] hover:underline"
             >
               {d}
-            </button>
+            </a>
           ))}
         </div>
       </header>
@@ -1616,34 +1626,32 @@ export function Scanner({
         )}
 
         {/* Results / Loading Skeleton via Suspense */}
-        {(checkPromise || loading || report || error) && (
+        {checkPromise ? (
           <Suspense fallback={<ReportSkeleton domain={activeDomain} />}>
-            {checkPromise ? (
-              <SuspendedCheckResult
-                promise={checkPromise}
-                domain={activeDomain}
-                copied={copied}
-                onCopyShare={(d) => void handleCopyShare(d)}
-                showWatermark={showWatermark}
-                showMaxTooltip={showMaxTooltip}
-                setShowMaxTooltip={setShowMaxTooltip}
-              />
-            ) : loading ? (
-              <ReportSkeleton domain={activeDomain} />
-            ) : error ? (
-              <ErrorView message={error} />
-            ) : report ? (
-              <ReportView
-                report={report}
-                copied={copied}
-                onCopyShare={(d) => void handleCopyShare(d)}
-                showWatermark={showWatermark}
-                showMaxTooltip={showMaxTooltip}
-                setShowMaxTooltip={setShowMaxTooltip}
-              />
-            ) : null}
+            <SuspendedCheckResult
+              promise={checkPromise}
+              domain={activeDomain}
+              copied={copied}
+              onCopyShare={(d) => void handleCopyShare(d)}
+              showWatermark={showWatermark}
+              showMaxTooltip={showMaxTooltip}
+              setShowMaxTooltip={setShowMaxTooltip}
+            />
           </Suspense>
-        )}
+        ) : loading ? (
+          <ReportSkeleton domain={activeDomain} />
+        ) : error ? (
+          <ErrorView message={error} />
+        ) : report ? (
+          <ReportView
+            report={report}
+            copied={copied}
+            onCopyShare={(d) => void handleCopyShare(d)}
+            showWatermark={showWatermark}
+            showMaxTooltip={showMaxTooltip}
+            setShowMaxTooltip={setShowMaxTooltip}
+          />
+        ) : null}
       </div>
 
       {/* Minimal Footer */}

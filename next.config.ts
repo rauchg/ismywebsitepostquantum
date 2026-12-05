@@ -21,16 +21,6 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  async redirects() {
-    return [
-      {
-        source: "/",
-        has: [{ type: "query", key: "domain", value: "(?<domain>.+)" }],
-        destination: "/:domain",
-        permanent: false,
-      },
-    ];
-  },
 };
 
 export default nextConfig;

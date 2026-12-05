@@ -1,9 +1,10 @@
-import { Suspense } from "react";
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Scanner } from "@/components/scanner";
 import { normalizeDomain } from "@/lib/tls-probe";
-import { getCachedReport } from "@/lib/scan-cache";
+import { runPublicScan } from "@/lib/scan-service";
+import type { SiteScoreReport } from "@/lib/scoring";
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -29,12 +30,28 @@ function parseCleanDomain(rawParam: string): string | null {
   }
 }
 
+const resolveDomainScan = cache(
+  async (
+    domain: string
+  ): Promise<{ report: SiteScoreReport | null; error: string | null }> => {
+    try {
+      const outcome = await runPublicScan(domain);
+      return { report: outcome.report, error: null };
+    } catch (err) {
+      return {
+        report: null,
+        error: err instanceof Error ? err.message : "Failed to inspect domain.",
+      };
+    }
+  }
+);
+
 export async function generateMetadata({ params }: DomainPageProps): Promise<Metadata> {
   const { domain: rawParam } = await params;
   const clean = parseCleanDomain(rawParam);
   if (!clean) return {};
 
-  const cached = await getCachedReport(clean);
+  const { report: cached } = await resolveDomainScan(clean);
   const title = cached
     ? `${clean}: ${cached.overallScore}/100 (${cached.grade}) - Is my website post-quantum?`
     : `${clean} - Is my website post-quantum?`;
@@ -73,11 +90,6 @@ export async function generateMetadata({ params }: DomainPageProps): Promise<Met
 
 const DESKTOP_AUTOFOCUS_SCRIPT = `(function(){try{if(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches){var el=document.getElementById('domain-input');var active=document.activeElement;if(el&&(!active||active===document.body||active===document.documentElement)){el.focus({preventScroll:true});if(el.value)el.setSelectionRange(el.value.length,el.value.length);}}}catch(e){}})();`;
 
-async function DomainReportScanner({ domain }: { domain: string }) {
-  const cached = await getCachedReport(domain);
-  return <Scanner initialDomain={domain} initialReport={cached} />;
-}
-
 export default async function DomainPage({ params }: DomainPageProps) {
   const { domain: rawParam } = await params;
   const clean = parseCleanDomain(rawParam);
@@ -85,11 +97,11 @@ export default async function DomainPage({ params }: DomainPageProps) {
     notFound();
   }
 
+  const { report, error } = await resolveDomainScan(clean);
+
   return (
     <main>
-      <Suspense fallback={<Scanner initialDomain={clean} />}>
-        <DomainReportScanner domain={clean} />
-      </Suspense>
+      <Scanner initialDomain={clean} initialReport={report} initialError={error} />
       <script dangerouslySetInnerHTML={{ __html: DESKTOP_AUTOFOCUS_SCRIPT }} />
     </main>
   );
