@@ -1,8 +1,10 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Scanner } from "@/components/scanner";
 import { normalizeDomain } from "@/lib/tls-probe";
-import { getCachedReport } from "@/lib/scan-cache";
+import { runPublicScan } from "@/lib/scan-service";
+import type { SiteScoreReport } from "@/lib/scoring";
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -28,12 +30,28 @@ function parseCleanDomain(rawParam: string): string | null {
   }
 }
 
+const resolveDomainScan = cache(
+  async (
+    domain: string
+  ): Promise<{ report: SiteScoreReport | null; error: string | null }> => {
+    try {
+      const outcome = await runPublicScan(domain);
+      return { report: outcome.report, error: null };
+    } catch (err) {
+      return {
+        report: null,
+        error: err instanceof Error ? err.message : "Failed to inspect domain.",
+      };
+    }
+  }
+);
+
 export async function generateMetadata({ params }: DomainPageProps): Promise<Metadata> {
   const { domain: rawParam } = await params;
   const clean = parseCleanDomain(rawParam);
   if (!clean) return {};
 
-  const cached = await getCachedReport(clean);
+  const { report: cached } = await resolveDomainScan(clean);
   const title = cached
     ? `${clean}: ${cached.overallScore}/100 (${cached.grade}) - Is my website post-quantum?`
     : `${clean} - Is my website post-quantum?`;
@@ -79,11 +97,11 @@ export default async function DomainPage({ params }: DomainPageProps) {
     notFound();
   }
 
-  const cached = await getCachedReport(clean);
+  const { report, error } = await resolveDomainScan(clean);
 
   return (
     <main>
-      <Scanner initialDomain={clean} initialReport={cached} />
+      <Scanner initialDomain={clean} initialReport={report} initialError={error} />
       <script dangerouslySetInnerHTML={{ __html: DESKTOP_AUTOFOCUS_SCRIPT }} />
     </main>
   );

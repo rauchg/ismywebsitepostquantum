@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { Check, ChevronDown, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { MCP_URL } from "@/lib/site-content";
@@ -254,6 +264,694 @@ function dotColor(status: "pass" | "info" | "warn" | "fail") {
   }
 }
 
+const SKELETON_TRAFFIC_CHECKS = [
+  "Key exchange",
+  "Protocol",
+  "Min TLS version",
+  "Symmetric cipher",
+  "Forward secrecy",
+  "TLS 1.2 RSA key exchange",
+];
+
+const SKELETON_CERT_CHECKS = [
+  "Leaf public key",
+  "Leaf signature",
+  "Validity (rotation proxy)",
+  "Chain trust",
+];
+
+const SKELETON_CHAIN_ROLES = ["leaf", "intermediate", "root"] as const;
+
+type CheckOutcome =
+  | { kind: "success"; report: SiteScoreReport }
+  | { kind: "error"; message: string }
+  | { kind: "aborted" };
+
+export function ReportSkeleton({ domain }: { domain?: string }) {
+  const cleanDomain = domain
+    ?.trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .split("/")[0];
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="mt-6 w-full border-t border-[#eaeaea] pt-5 sm:mt-14 sm:pt-10"
+    >
+      <span className="sr-only">
+        Running live TLS 1.3 handshake and inspecting certificate chain
+        {cleanDomain ? ` for ${cleanDomain}` : ""}
+      </span>
+
+      {/* Section 1: Top Answer & Score */}
+      <section className="flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_auto] sm:items-start sm:gap-x-8 sm:gap-y-0">
+        <div className="min-w-0 sm:col-start-1 sm:row-start-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {cleanDomain ? (
+              <h2 className="font-mono text-[16px] font-medium text-[#171717]">{cleanDomain}</h2>
+            ) : (
+              <div className="flex h-6 items-center">
+                <span className="inline-block h-4 w-36 animate-pulse rounded bg-[#eaeaea]" />
+              </div>
+            )}
+            <span className="inline-block h-3.5 w-36 animate-pulse rounded bg-[#efefef]" />
+          </div>
+
+          <div className="mt-1.5 flex h-[26.4px] items-center sm:mt-2 sm:h-[28.8px]">
+            <div className="h-5 w-80 max-w-[85%] animate-pulse rounded bg-[#eaeaea] sm:h-6 sm:w-96" />
+          </div>
+        </div>
+
+        <div className="flex w-full shrink-0 items-end justify-between gap-4 sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
+          <div className="text-left sm:text-right">
+            <div aria-hidden="true" className="mb-1 hidden h-4 sm:block" />
+            <div className="flex h-[40px] items-baseline gap-2 tabular-nums sm:justify-end">
+              <span className="inline-block h-8 w-12 translate-y-0.5 animate-pulse rounded bg-[#eaeaea]" />
+              <span className="text-[15px] text-[#c7c7c7]">/ 100</span>
+              <span className="ml-1 inline-block h-5 w-5 translate-y-0.5 animate-pulse rounded bg-[#eaeaea]" />
+            </div>
+          </div>
+
+          <div className="flex h-[18px] items-center gap-3 text-[12px] text-[#c7c7c7]">
+            <span className="inline-flex items-center gap-1">
+              <Copy className="h-3.5 w-3.5" />
+              Copy link
+            </span>
+            <span className="font-mono">JSON</span>
+          </div>
+        </div>
+
+        <div className="mt-1 w-full max-w-xl sm:col-start-1 sm:row-start-2 sm:mt-2.5">
+          <div className="flex h-6 items-center">
+            <div className="h-3.5 w-full animate-pulse rounded bg-[#efefef]" />
+          </div>
+          <div className="flex h-6 items-center">
+            <div className="h-3.5 w-[96%] animate-pulse rounded bg-[#efefef]" />
+          </div>
+          <div className="flex h-6 items-center">
+            <div className="h-3.5 w-[94%] animate-pulse rounded bg-[#efefef]" />
+          </div>
+          <div className="flex h-6 items-center">
+            <div className="h-3.5 w-[90%] animate-pulse rounded bg-[#efefef]" />
+          </div>
+          <div className="flex h-6 items-center">
+            <div className="h-3.5 w-[64%] animate-pulse rounded bg-[#efefef]" />
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Shared-scale Square Score Bars */}
+      <section className="mt-8 grid grid-cols-1 gap-4 border-t border-[#eaeaea] pt-6 sm:grid-cols-2 sm:gap-8">
+        <div>
+          <div className="mb-2 flex h-[19.5px] items-center justify-between text-[13px]">
+            <span className="font-medium text-[#171717]">Traffic encryption</span>
+            <span className="inline-flex items-center gap-1 tabular-nums text-[#8f8f8f]">
+              <span className="inline-block h-3.5 w-5 animate-pulse rounded bg-[#eaeaea]" /> / 60
+            </span>
+          </div>
+          <div className="flex h-2 w-full bg-[#f0f0f0]">
+            <div className="h-full w-2/3 animate-pulse bg-[#e2e2e2]" />
+          </div>
+          <div className="mt-2 flex h-[18px] items-center">
+            <div className="h-3 w-28 animate-pulse rounded bg-[#efefef]" />
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-2 flex h-[19.5px] items-center justify-between text-[13px]">
+            <span className="font-medium text-[#171717]">Certificates</span>
+            <span className="inline-flex items-center gap-1 tabular-nums text-[#8f8f8f]">
+              <span className="inline-block h-3.5 w-5 animate-pulse rounded bg-[#eaeaea]" /> / 40
+            </span>
+          </div>
+          <div className="flex h-2 w-full bg-[#f0f0f0]">
+            <div className="h-full w-1/2 animate-pulse bg-[#e2e2e2]" />
+          </div>
+          <div className="mt-2 flex h-[18px] items-center">
+            <div className="h-3 w-32 animate-pulse rounded bg-[#efefef]" />
+          </div>
+        </div>
+      </section>
+
+      {/* Section 3: Detailed Two-Column Evidence */}
+      <section className="mt-10 grid grid-cols-1 gap-10 border-t border-[#eaeaea] pt-8 sm:grid-cols-2">
+        <div>
+          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+            Traffic encryption
+          </h3>
+          <div className="mt-1.5">
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-full animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[95%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[91%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[88%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[42%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+          </div>
+
+          <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
+            {SKELETON_TRAFFIC_CHECKS.map((label) => (
+              <div key={label} className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="flex items-center gap-2 text-[#666666]">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e0e0e0]" />
+                  <span>{label}</span>
+                </dt>
+                <dd className="flex h-[19.5px] items-center">
+                  <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-[#efefef]" />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        <div>
+          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+            Certificates
+          </h3>
+          <div className="mt-1.5">
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-full animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[94%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[90%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[86%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+            <div className="flex h-[20.8px] items-center">
+              <div className="h-3 w-[54%] animate-pulse rounded bg-[#efefef]" />
+            </div>
+          </div>
+
+          <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
+            {SKELETON_CERT_CHECKS.map((label) => (
+              <div key={label} className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="flex items-center gap-2 text-[#666666]">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e0e0e0]" />
+                  <span>{label}</span>
+                </dt>
+                <dd className="flex h-[19.5px] items-center">
+                  <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-[#efefef]" />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {/* Section 4: Certificate Chain Table */}
+      <section className="mt-10 border-t border-[#eaeaea] pt-8">
+        <div className="flex items-baseline justify-between gap-4">
+          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+            Certificate chain
+          </h3>
+        </div>
+
+        <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[#eaeaea] text-[12px] font-medium text-[#666666]">
+                <th scope="col" className="pb-2.5 pr-4 font-medium">
+                  Role
+                </th>
+                <th scope="col" className="pb-2.5 pr-4 font-medium">
+                  Subject
+                </th>
+                <th scope="col" className="pb-2.5 pr-4 font-medium">
+                  Public key
+                </th>
+                <th scope="col" className="pb-2.5 pr-4 font-medium">
+                  Signature
+                </th>
+                <th scope="col" className="pb-2.5 text-right font-medium">
+                  Lifetime
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#f2f2f2]">
+              {SKELETON_CHAIN_ROLES.map((role) => (
+                <tr key={role} className="align-baseline">
+                  <td className="py-2.5 pr-4 capitalize text-[#666666]">{role}</td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex h-[19.5px] items-center">
+                      <span className="inline-block h-3.5 w-36 animate-pulse rounded bg-[#efefef]" />
+                    </div>
+                  </td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex h-[18px] items-center">
+                      <span className="inline-block h-3.5 w-24 animate-pulse rounded bg-[#efefef]" />
+                    </div>
+                  </td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex h-[18px] items-center">
+                      <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-[#efefef]" />
+                    </div>
+                  </td>
+                  <td className="py-2.5 text-right">
+                    <div className="flex h-[19.5px] items-center justify-end">
+                      <span className="inline-block h-3.5 w-10 animate-pulse rounded bg-[#efefef]" />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Section 5: Recommended Next Steps */}
+      <section className="mt-10 scroll-mt-8 border-t border-[#eaeaea] pt-8">
+        <div className="flex items-baseline justify-between gap-4">
+          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+            Recommended next steps
+          </h3>
+        </div>
+
+        <ul className="mt-4 divide-y divide-[#f2f2f2]">
+          {[0, 1].map((idx) => (
+            <li key={idx} className="py-3 first:pt-0">
+              <div className="flex h-5.25 items-center">
+                <div className="h-3.5 w-64 max-w-[80%] animate-pulse rounded bg-[#eaeaea]" />
+              </div>
+              <div className="mt-1">
+                <div className="flex h-[20.8px] items-center">
+                  <div className="h-3 w-full animate-pulse rounded bg-[#efefef]" />
+                </div>
+                <div className="flex h-[20.8px] items-center">
+                  <div className="h-3 w-[76%] animate-pulse rounded bg-[#efefef]" />
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function ErrorView({ message }: { message: string }) {
+  return (
+    <div className="mt-6 w-full border-t border-[#eaeaea] pt-6 text-center sm:mt-14 sm:pt-10">
+      <p className="text-[14px] font-medium text-[#cb2431]">Unable to inspect domain</p>
+      <p className="mt-1 text-[14px] text-[#666666]">{message}</p>
+    </div>
+  );
+}
+
+interface ReportViewProps {
+  report: SiteScoreReport;
+  copied: boolean;
+  onCopyShare: (domain: string) => void;
+  showWatermark: boolean;
+  showMaxTooltip: boolean;
+  setShowMaxTooltip: Dispatch<SetStateAction<boolean>>;
+}
+
+function ReportView({
+  report,
+  copied,
+  onCopyShare,
+  showWatermark,
+  showMaxTooltip,
+  setShowMaxTooltip,
+}: ReportViewProps) {
+  return (
+    <div className="mt-6 w-full border-t border-[#eaeaea] pt-5 sm:mt-14 sm:pt-10">
+      {/* Top Answer & Score (score sits above summary on mobile so it stays above the fold) */}
+      <section className="flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_auto] sm:items-start sm:gap-x-8 sm:gap-y-0">
+        <div className="min-w-0 sm:col-start-1 sm:row-start-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="font-mono text-[16px] font-medium text-[#171717]">{report.domain}</h2>
+            {report.provider && <ProviderMark provider={report.provider} />}
+            <span className="font-mono text-[12px] text-[#8f8f8f]">
+              {report.resolvedIp} · {report.durationMs}ms
+            </span>
+          </div>
+
+          <p
+            className={`mt-1.5 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em] sm:mt-2 sm:text-[24px] ${
+              report.noActionNeeded ? "text-[#0a7f53]" : "text-[#171717]"
+            }`}
+          >
+            {report.verdict}
+          </p>
+        </div>
+
+        <div className="flex w-full shrink-0 items-end justify-between gap-4 sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
+          <div className="text-left sm:text-right">
+            <div
+              aria-hidden={!showWatermark}
+              className={`mb-1 h-4 select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
+                showWatermark ? "block opacity-100" : "hidden sm:block opacity-0"
+              }`}
+            >
+              ismywebsitepostquantum.com
+            </div>
+            <div className="flex items-baseline gap-2 tabular-nums sm:justify-end">
+              <span
+                className={`text-[40px] leading-none font-semibold tracking-[-0.03em] ${gradeColor(report.grade)}`}
+              >
+                {report.overallScore}
+              </span>
+              <span className="text-[15px] text-[#8f8f8f]">/ 100</span>
+              <span className={`ml-1 text-[20px] font-semibold ${gradeColor(report.grade)}`}>
+                {report.grade}
+              </span>
+            </div>
+            {report.traffic.score === 60 && report.certificates.score === 36 && (
+              <div className="relative mt-1 inline-block">
+                <button
+                  type="button"
+                  onClick={() => setShowMaxTooltip((v) => !v)}
+                  onBlur={() => setShowMaxTooltip(false)}
+                  aria-describedby="max-score-tooltip"
+                  className="peer cursor-help text-[11px] text-[#737373] underline decoration-dotted decoration-[#cccccc] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#737373] focus:outline-none"
+                >
+                  Highest possible today
+                </button>
+                <div
+                  id="max-score-tooltip"
+                  role="tooltip"
+                  className={`pointer-events-none absolute top-full left-0 z-20 mt-2 w-64 rounded-md border border-[#e5e5e5] bg-white px-3 py-2 text-left text-[12px] leading-[1.5] text-[#4d4d4d] shadow-sm transition-opacity duration-150 sm:left-auto sm:right-0 sm:w-72 ${
+                    showMaxTooltip
+                      ? "opacity-100"
+                      : "opacity-0 peer-hover:opacity-100 peer-focus-visible:opacity-100"
+                  }`}
+                >
+                  The last 4 points are reserved for native post-quantum web certificates (like
+                  Merkle Tree Certificates), which browsers and CAs are targeting for 2027, making
+                  96/100 the highest score any public site can hit today.
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 text-[12px] text-[#666666]">
+            <button
+              type="button"
+              onClick={() => onCopyShare(report.domain)}
+              className="inline-flex items-center gap-1 transition hover:text-[#171717]"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy link
+                </>
+              )}
+            </button>
+            <a
+              href={`/api/check?domain=${encodeURIComponent(report.domain)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono transition hover:text-[#171717]"
+            >
+              JSON
+            </a>
+          </div>
+        </div>
+
+        <p className="mt-1 max-w-xl text-[15px] leading-[1.6] text-[#4d4d4d] sm:col-start-1 sm:row-start-2 sm:mt-2.5">
+          <LinkedCopy text={report.summary} />
+        </p>
+      </section>
+
+      {/* Shared-scale Square Score Bars */}
+      <section className="mt-8 grid grid-cols-1 gap-4 border-t border-[#eaeaea] pt-6 sm:grid-cols-2 sm:gap-8">
+        <div>
+          <div className="mb-2 flex items-baseline justify-between text-[13px]">
+            <span className="font-medium text-[#171717]">Traffic encryption</span>
+            <span className="tabular-nums text-[#666666]">
+              <strong className="font-medium text-[#171717]">{report.traffic.score}</strong> /{" "}
+              {report.traffic.maxScore}
+            </span>
+          </div>
+          <div className="flex h-2 w-full bg-[#f0f0f0]">
+            <div
+              className={`h-full transition-all duration-500 ${barColor(report.traffic.status)}`}
+              style={{
+                width: `${(report.traffic.score / report.traffic.maxScore) * 100}%`,
+              }}
+            />
+          </div>
+          <p className={`mt-2 text-[12px] ${statusTextColor(report.traffic.status)}`}>
+            {report.traffic.label}
+          </p>
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-baseline justify-between text-[13px]">
+            <span className="font-medium text-[#171717]">Certificates</span>
+            <span className="tabular-nums text-[#666666]">
+              <strong className="font-medium text-[#171717]">{report.certificates.score}</strong> /{" "}
+              {report.certificates.maxScore}
+            </span>
+          </div>
+          <div className="flex h-2 w-full bg-[#f0f0f0]">
+            <div
+              className={`h-full transition-all duration-500 ${barColor(report.certificates.status)}`}
+              style={{
+                width: `${(report.certificates.score / report.certificates.maxScore) * 100}%`,
+              }}
+            />
+          </div>
+          <p className={`mt-2 text-[12px] ${statusTextColor(report.certificates.status)}`}>
+            {report.certificates.label}
+          </p>
+        </div>
+      </section>
+
+      {/* Detailed Two-Column Evidence */}
+      <section className="mt-10 grid grid-cols-1 gap-10 border-t border-[#eaeaea] pt-8 sm:grid-cols-2">
+        {/* Traffic Encryption */}
+        <div>
+          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+            Traffic encryption
+          </h3>
+          <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
+            <LinkedCopy text={report.traffic.summary} />
+          </p>
+
+          <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
+            {report.traffic.checks.map((c) => (
+              <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="flex items-center gap-2 text-[#666666]">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(c.status)}`} />
+                  <span>{c.label}</span>
+                </dt>
+                <dd
+                  className={`text-right text-[#171717] ${c.mono ? "font-mono text-[12px]" : ""}`}
+                >
+                  {c.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* Certificates */}
+        <div>
+          <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+            Certificates
+          </h3>
+          <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
+            <LinkedCopy text={report.certificates.summary} />
+          </p>
+
+          <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
+            {report.certificates.checks.map((c) => (
+              <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="flex items-center gap-2 text-[#666666]">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(c.status)}`} />
+                  <span>{c.label}</span>
+                </dt>
+                <dd
+                  className={`text-right text-[#171717] ${c.mono ? "font-mono text-[12px]" : ""}`}
+                >
+                  {c.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {/* Certificate Chain Table */}
+      {report.chain.length > 0 && (
+        <section className="mt-10 border-t border-[#eaeaea] pt-8">
+          <div className="flex items-baseline justify-between gap-4">
+            <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+              Certificate chain
+            </h3>
+            <span
+              aria-hidden={!showWatermark}
+              className={`select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
+                showWatermark ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              ismywebsitepostquantum.com
+            </span>
+          </div>
+
+          <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[#eaeaea] text-[12px] font-medium text-[#666666]">
+                  <th scope="col" className="pb-2.5 pr-4 font-medium">
+                    Role
+                  </th>
+                  <th scope="col" className="pb-2.5 pr-4 font-medium">
+                    Subject
+                  </th>
+                  <th scope="col" className="pb-2.5 pr-4 font-medium">
+                    Public key
+                  </th>
+                  <th scope="col" className="pb-2.5 pr-4 font-medium">
+                    Signature
+                  </th>
+                  <th scope="col" className="pb-2.5 text-right font-medium">
+                    Lifetime
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f2f2f2]">
+                {report.chain.map((cert, i) => {
+                  const isDeprecatedP256Ca = Boolean(
+                    cert.fingerprint256 &&
+                      report.chromeP256CaDeprecation?.caFingerprints.includes(cert.fingerprint256)
+                  );
+                  return (
+                    <tr key={cert.fingerprint256 || i} className="align-baseline">
+                      <td className="py-2.5 pr-4 capitalize text-[#666666]">{cert.role}</td>
+                      <td className="py-2.5 pr-4 text-[#171717]">
+                        <div className="max-w-[240px] truncate" title={cert.subject}>
+                          {cert.subject}
+                        </div>
+                      </td>
+                      <td
+                        className={`py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap ${
+                          isDeprecatedP256Ca ? "text-[#cb2431]" : "text-[#171717]"
+                        }`}
+                      >
+                        <div>{cert.crypto.publicKeyLabel}</div>
+                        {isDeprecatedP256Ca && (
+                          <div className="mt-0.5 font-sans text-[11px] text-[#cb2431]">
+                            Chrome cutoff Mar 15, 2027
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#666666]">
+                        {cert.crypto.signatureAlgorithm}
+                      </td>
+                      <td className="py-2.5 text-right tabular-nums whitespace-nowrap text-[#666666]">
+                        {cert.lifetimeDays.toLocaleString()}d
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Next Steps */}
+      {report.recommendations.length > 0 && (
+        <section id="next-steps" className="mt-10 scroll-mt-8 border-t border-[#eaeaea] pt-8">
+          <div className="flex items-baseline justify-between gap-4">
+            <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+              {report.noActionNeeded ? "Status" : "Recommended next steps"}
+            </h3>
+            <span
+              aria-hidden={!showWatermark}
+              className={`select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
+                showWatermark ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              ismywebsitepostquantum.com
+            </span>
+          </div>
+
+          <ul className="mt-4 divide-y divide-[#f2f2f2]">
+            {report.recommendations.map((rec) => (
+              <li key={rec.title} className="py-3 first:pt-0">
+                <p
+                  className={`text-[14px] font-medium ${
+                    rec.priority === "good"
+                      ? "text-[#0a7f53]"
+                      : rec.priority === "now"
+                        ? "text-[#cb2431]"
+                        : "text-[#171717]"
+                  }`}
+                >
+                  {rec.title}
+                </p>
+                <p className="mt-1 text-[13px] leading-[1.6] text-[#666666]">
+                  <LinkedCopy text={rec.detail} />
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function SuspendedCheckResult({
+  promise,
+  domain,
+  copied,
+  onCopyShare,
+  showWatermark,
+  showMaxTooltip,
+  setShowMaxTooltip,
+}: {
+  promise: Promise<CheckOutcome>;
+  domain?: string;
+  copied: boolean;
+  onCopyShare: (domain: string) => void;
+  showWatermark: boolean;
+  showMaxTooltip: boolean;
+  setShowMaxTooltip: Dispatch<SetStateAction<boolean>>;
+}) {
+  const outcome = use(promise);
+  if (outcome.kind === "aborted") {
+    return <ReportSkeleton domain={domain} />;
+  }
+  if (outcome.kind === "error") {
+    return <ErrorView message={outcome.message} />;
+  }
+  return (
+    <ReportView
+      report={outcome.report}
+      copied={copied}
+      onCopyShare={onCopyShare}
+      showWatermark={showWatermark}
+      showMaxTooltip={showMaxTooltip}
+      setShowMaxTooltip={setShowMaxTooltip}
+    />
+  );
+}
+
 const CLIENT_REPORT_CACHE = new Map<string, SiteScoreReport>();
 
 function parseDomainFromLocation(): string | null {
@@ -278,16 +976,22 @@ function parseDomainFromLocation(): string | null {
 export function Scanner({
   initialDomain,
   initialReport = null,
+  initialError = null,
 }: {
   initialDomain?: string;
   initialReport?: SiteScoreReport | null;
+  initialError?: string | null;
 }) {
   if (initialReport) {
     CLIENT_REPORT_CACHE.set(initialReport.domain.toLowerCase(), initialReport);
   }
-  const [loading, setLoading] = useState(Boolean(initialDomain && !initialReport));
-  const [error, setError] = useState<string | null>(null);
+  const [activeDomain, setActiveDomain] = useState<string>(initialDomain ?? "");
+  const [loading, setLoading] = useState(
+    Boolean(initialDomain && !initialReport && !initialError)
+  );
+  const [error, setError] = useState<string | null>(initialError);
   const [report, setReport] = useState<SiteScoreReport | null>(initialReport);
+  const [checkPromise, setCheckPromise] = useState<Promise<CheckOutcome> | null>(null);
   const [copied, setCopied] = useState(false);
   const [mcpAgent, setMcpAgent] = useState<McpAgentId>("fx");
   const [copiedMcp, setCopiedMcp] = useState(false);
@@ -384,6 +1088,8 @@ export function Scanner({
     if (inputRef.current) {
       inputRef.current.value = "";
     }
+    setActiveDomain("");
+    setCheckPromise(null);
     setReport(null);
     setError(null);
     setLoading(false);
@@ -401,7 +1107,7 @@ export function Scanner({
   }, []);
 
   const runCheck = useCallback(
-    async (targetDomain: string, historyMode: "push" | "replace" | "none" = "push") => {
+    (targetDomain: string, historyMode: "push" | "replace" | "none" = "push") => {
       const trimmed = targetDomain.trim();
       if (!trimmed) return;
 
@@ -435,9 +1141,12 @@ export function Scanner({
       if (historyMode === "none" && clean) {
         const memCached = CLIENT_REPORT_CACHE.get(clean);
         if (memCached) {
+          setActiveDomain(clean);
+          setCheckPromise(null);
           setReport(memCached);
           setError(null);
           setLoading(false);
+          setCopied(false);
           setShowMaxTooltip(false);
           if (typeof document !== "undefined") {
             document.title = `${memCached.domain} - Is my website post-quantum?`;
@@ -446,39 +1155,53 @@ export function Scanner({
         }
       }
 
+      setActiveDomain(clean);
       setLoading(true);
       setError(null);
+      setReport(null);
+      setCopied(false);
       setShowMaxTooltip(false);
 
-      try {
-        const res = await fetch("/api/check", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ domain: trimmed }),
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Unable to scan this domain.");
+      const promise = (async (): Promise<CheckOutcome> => {
+        try {
+          const res = await fetch("/api/check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ domain: trimmed }),
+            signal: controller.signal,
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Unable to scan this domain.");
+          }
+          const nextReport = data as SiteScoreReport;
+          if (controller.signal.aborted) {
+            return { kind: "aborted" };
+          }
+          CLIENT_REPORT_CACHE.set(nextReport.domain.toLowerCase(), nextReport);
+          if (clean) {
+            CLIENT_REPORT_CACHE.set(clean, nextReport);
+          }
+          setReport(nextReport);
+          if (typeof document !== "undefined") {
+            document.title = `${nextReport.domain} - Is my website post-quantum?`;
+          }
+          return { kind: "success", report: nextReport };
+        } catch (err) {
+          if ((err as Error).name === "AbortError" || controller.signal.aborted) {
+            return { kind: "aborted" };
+          }
+          const message = err instanceof Error ? err.message : "Failed to inspect domain.";
+          setError(message);
+          return { kind: "error", message };
+        } finally {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
         }
-        const nextReport = data as SiteScoreReport;
-        CLIENT_REPORT_CACHE.set(nextReport.domain.toLowerCase(), nextReport);
-        if (clean) {
-          CLIENT_REPORT_CACHE.set(clean, nextReport);
-        }
-        setReport(nextReport);
-        if (typeof document !== "undefined") {
-          document.title = `${nextReport.domain} - Is my website post-quantum?`;
-        }
-      } catch (err) {
-        if ((err as Error).name === "AbortError") return;
-        setReport(null);
-        setError(err instanceof Error ? err.message : "Failed to inspect domain.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
+      })();
+
+      setCheckPromise(promise);
     },
     []
   );
@@ -509,13 +1232,15 @@ export function Scanner({
     // If the user already typed a different domain before hydration, do not clobber it with initialDomain
     const currentValue = el?.value.trim() ?? "";
     if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
-      if (!initialReport) {
-        void runCheck(autoDomain, queryDomain ? "replace" : "none");
+      if (!initialReport && !initialError) {
+        runCheck(autoDomain, queryDomain ? "replace" : "none");
       }
     } else if (initialDomain) {
       setLoading(false);
     } else {
       // Returned to / via Next.js router back/forward navigation
+      setActiveDomain("");
+      setCheckPromise(null);
       setReport(null);
       setError(null);
       setLoading(false);
@@ -526,7 +1251,7 @@ export function Scanner({
         document.title = "Is my website post-quantum?";
       }
     }
-  }, [initialDomain, initialReport, runCheck]);
+  }, [initialDomain, initialReport, initialError, runCheck]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -534,7 +1259,7 @@ export function Scanner({
       if (!nextDomain) {
         resetToHome(false);
       } else {
-        void runCheck(nextDomain, "none");
+        runCheck(nextDomain, "none");
       }
     };
 
@@ -549,12 +1274,12 @@ export function Scanner({
       inputRef.current?.focus();
       return;
     }
-    void runCheck(rawValue, "push");
+    runCheck(rawValue, "push");
   };
 
-  const handleCopyShare = async () => {
-    if (!report || typeof window === "undefined") return;
-    const shareUrl = `${window.location.origin}/${encodeURIComponent(report.domain)}`;
+  const handleCopyShare = async (targetDomain: string) => {
+    if (!targetDomain || typeof window === "undefined") return;
+    const shareUrl = `${window.location.origin}/${encodeURIComponent(targetDomain)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
@@ -641,40 +1366,28 @@ export function Scanner({
         {/* Minimal Preset Links */}
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5 sm:gap-y-1">
           {PRESET_DOMAINS.map((d) => (
-            <button
+            <a
               key={d}
-              type="button"
-              onClick={() => void runCheck(d)}
+              href={`/${d}`}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                  return;
+                }
+                e.preventDefault();
+                runCheck(d, "push");
+              }}
               className="whitespace-nowrap py-1 font-mono text-[12px] text-[#666666] underline-offset-4 transition hover:text-[#171717] hover:underline"
             >
               {d}
-            </button>
+            </a>
           ))}
         </div>
       </header>
 
       {/* Main Content Slot (flex-1 keeps footer anchored consistently without jumping) */}
       <div className="w-full flex-1">
-        {/* Error */}
-        {error && (
-          <div className="mt-6 w-full border-t border-[#eaeaea] pt-6 text-center sm:mt-14 sm:pt-10">
-            <p className="text-[14px] font-medium text-[#cb2431]">Unable to inspect domain</p>
-            <p className="mt-1 text-[14px] text-[#666666]">{error}</p>
-          </div>
-        )}
-
-        {/* Loading (first scan) */}
-        {loading && !report && (
-          <div className="mt-6 w-full border-t border-[#eaeaea] pt-8 text-center sm:mt-14 sm:pt-10">
-            <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#666666]" />
-            <p className="mt-3 text-[14px] text-[#666666]">
-              Running live TLS 1.3 handshake and inspecting certificate chain
-            </p>
-          </div>
-        )}
-
         {/* Homepage Info: MCP Server, What We Check & Changelog */}
-        {!report && !loading && !error && (
+        {!checkPromise && !report && !loading && !error && (
           <div className="mt-6 space-y-8 border-t border-[#eaeaea] pt-6 sm:mt-14 sm:space-y-10 sm:pt-8">
             <section aria-labelledby="mcp-server-heading">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -916,346 +1629,33 @@ export function Scanner({
           </div>
         )}
 
-        {/* Results */}
-        {report && (
-          <div
-            className={`mt-6 w-full border-t border-[#eaeaea] pt-5 transition-opacity duration-150 sm:mt-14 sm:pt-10 ${
-              loading ? "opacity-50" : "opacity-100"
-            }`}
-          >
-          {/* Top Answer & Score (score sits above summary on mobile so it stays above the fold) */}
-          <section className="flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_auto] sm:items-start sm:gap-x-8 sm:gap-y-0">
-            <div className="min-w-0 sm:col-start-1 sm:row-start-1">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <h2 className="font-mono text-[16px] font-medium text-[#171717]">
-                  {report.domain}
-                </h2>
-                {report.provider && <ProviderMark provider={report.provider} />}
-                <span className="font-mono text-[12px] text-[#8f8f8f]">
-                  {report.resolvedIp} · {report.durationMs}ms
-                </span>
-              </div>
-
-              <p
-                className={`mt-1.5 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em] sm:mt-2 sm:text-[24px] ${
-                  report.noActionNeeded ? "text-[#0a7f53]" : "text-[#171717]"
-                }`}
-              >
-                {report.verdict}
-              </p>
-            </div>
-
-            <div className="flex w-full shrink-0 items-end justify-between gap-4 sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
-              <div className="text-left sm:text-right">
-                <div
-                  aria-hidden={!showWatermark}
-                  className={`mb-1 h-4 select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
-                    showWatermark ? "block opacity-100" : "hidden sm:block opacity-0"
-                  }`}
-                >
-                  ismywebsitepostquantum.com
-                </div>
-                <div className="flex items-baseline gap-2 tabular-nums sm:justify-end">
-                  <span
-                    className={`text-[40px] leading-none font-semibold tracking-[-0.03em] ${gradeColor(report.grade)}`}
-                  >
-                    {report.overallScore}
-                  </span>
-                  <span className="text-[15px] text-[#8f8f8f]">/ 100</span>
-                  <span className={`ml-1 text-[20px] font-semibold ${gradeColor(report.grade)}`}>
-                    {report.grade}
-                  </span>
-                </div>
-                {report.traffic.score === 60 && report.certificates.score === 36 && (
-                  <div className="relative mt-1 inline-block">
-                    <button
-                      type="button"
-                      onClick={() => setShowMaxTooltip((v) => !v)}
-                      onBlur={() => setShowMaxTooltip(false)}
-                      aria-describedby="max-score-tooltip"
-                      className="peer cursor-help text-[11px] text-[#737373] underline decoration-dotted decoration-[#cccccc] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#737373] focus:outline-none"
-                    >
-                      Highest possible today
-                    </button>
-                    <div
-                      id="max-score-tooltip"
-                      role="tooltip"
-                      className={`pointer-events-none absolute top-full left-0 z-20 mt-2 w-64 rounded-md border border-[#e5e5e5] bg-white px-3 py-2 text-left text-[12px] leading-[1.5] text-[#4d4d4d] shadow-sm transition-opacity duration-150 sm:left-auto sm:right-0 sm:w-72 ${
-                        showMaxTooltip
-                          ? "opacity-100"
-                          : "opacity-0 peer-hover:opacity-100 peer-focus-visible:opacity-100"
-                      }`}
-                    >
-                      The last 4 points are reserved for native post-quantum web certificates (like
-                      Merkle Tree Certificates), which browsers and CAs are targeting for 2027,
-                      making 96/100 the highest score any public site can hit today.
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3 text-[12px] text-[#666666]">
-                <button
-                  type="button"
-                  onClick={handleCopyShare}
-                  className="inline-flex items-center gap-1 transition hover:text-[#171717]"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy link
-                    </>
-                  )}
-                </button>
-                <a
-                  href={`/api/check?domain=${encodeURIComponent(report.domain)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-mono transition hover:text-[#171717]"
-                >
-                  JSON
-                </a>
-              </div>
-            </div>
-
-            <p className="mt-1 max-w-xl text-[15px] leading-[1.6] text-[#4d4d4d] sm:col-start-1 sm:row-start-2 sm:mt-2.5">
-              <LinkedCopy text={report.summary} />
-            </p>
-          </section>
-
-          {/* Shared-scale Square Score Bars */}
-          <section className="mt-8 grid grid-cols-1 gap-4 border-t border-[#eaeaea] pt-6 sm:grid-cols-2 sm:gap-8">
-            <div>
-              <div className="mb-2 flex items-baseline justify-between text-[13px]">
-                <span className="font-medium text-[#171717]">Traffic encryption</span>
-                <span className="tabular-nums text-[#666666]">
-                  <strong className="font-medium text-[#171717]">{report.traffic.score}</strong> /{" "}
-                  {report.traffic.maxScore}
-                </span>
-              </div>
-              <div className="flex h-2 w-full bg-[#f0f0f0]">
-                <div
-                  className={`h-full transition-all duration-500 ${barColor(report.traffic.status)}`}
-                  style={{
-                    width: `${(report.traffic.score / report.traffic.maxScore) * 100}%`,
-                  }}
-                />
-              </div>
-              <p className={`mt-2 text-[12px] ${statusTextColor(report.traffic.status)}`}>
-                {report.traffic.label}
-              </p>
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-baseline justify-between text-[13px]">
-                <span className="font-medium text-[#171717]">Certificates</span>
-                <span className="tabular-nums text-[#666666]">
-                  <strong className="font-medium text-[#171717]">
-                    {report.certificates.score}
-                  </strong>{" "}
-                  / {report.certificates.maxScore}
-                </span>
-              </div>
-              <div className="flex h-2 w-full bg-[#f0f0f0]">
-                <div
-                  className={`h-full transition-all duration-500 ${barColor(report.certificates.status)}`}
-                  style={{
-                    width: `${(report.certificates.score / report.certificates.maxScore) * 100}%`,
-                  }}
-                />
-              </div>
-              <p className={`mt-2 text-[12px] ${statusTextColor(report.certificates.status)}`}>
-                {report.certificates.label}
-              </p>
-            </div>
-          </section>
-
-          {/* Detailed Two-Column Evidence */}
-          <section className="mt-10 grid grid-cols-1 gap-10 border-t border-[#eaeaea] pt-8 sm:grid-cols-2">
-            {/* Traffic Encryption */}
-            <div>
-              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                Traffic encryption
-              </h3>
-              <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
-                <LinkedCopy text={report.traffic.summary} />
-              </p>
-
-              <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
-                {report.traffic.checks.map((c) => (
-                  <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5">
-                    <dt className="flex items-center gap-2 text-[#666666]">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(c.status)}`} />
-                      <span>{c.label}</span>
-                    </dt>
-                    <dd
-                      className={`text-right text-[#171717] ${
-                        c.mono ? "font-mono text-[12px]" : ""
-                      }`}
-                    >
-                      {c.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            {/* Certificates */}
-            <div>
-              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                Certificates
-              </h3>
-              <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
-                <LinkedCopy text={report.certificates.summary} />
-              </p>
-
-              <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
-                {report.certificates.checks.map((c) => (
-                  <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5">
-                    <dt className="flex items-center gap-2 text-[#666666]">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(c.status)}`} />
-                      <span>{c.label}</span>
-                    </dt>
-                    <dd
-                      className={`text-right text-[#171717] ${
-                        c.mono ? "font-mono text-[12px]" : ""
-                      }`}
-                    >
-                      {c.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </section>
-
-          {/* Certificate Chain Table */}
-          {report.chain.length > 0 && (
-            <section className="mt-10 border-t border-[#eaeaea] pt-8">
-              <div className="flex items-baseline justify-between gap-4">
-                <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                  Certificate chain
-                </h3>
-                <span
-                  aria-hidden={!showWatermark}
-                  className={`select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
-                    showWatermark ? "opacity-100" : "opacity-0"
-                  }`}
-                >
-                  ismywebsitepostquantum.com
-                </span>
-              </div>
-
-              <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-                <table className="w-full border-collapse text-left text-[13px]">
-                  <thead>
-                    <tr className="border-b border-[#eaeaea] text-[12px] font-medium text-[#666666]">
-                      <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Role
-                      </th>
-                      <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Subject
-                      </th>
-                      <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Public key
-                      </th>
-                      <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Signature
-                      </th>
-                      <th scope="col" className="pb-2.5 text-right font-medium">
-                        Lifetime
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#f2f2f2]">
-                    {report.chain.map((cert, i) => {
-                      const isDeprecatedP256Ca = Boolean(
-                        cert.fingerprint256 &&
-                          report.chromeP256CaDeprecation?.caFingerprints.includes(
-                            cert.fingerprint256
-                          )
-                      );
-                      return (
-                        <tr key={cert.fingerprint256 || i} className="align-baseline">
-                          <td className="py-2.5 pr-4 capitalize text-[#666666]">{cert.role}</td>
-                          <td className="py-2.5 pr-4 text-[#171717]">
-                            <div className="max-w-[240px] truncate" title={cert.subject}>
-                              {cert.subject}
-                            </div>
-                          </td>
-                          <td
-                            className={`py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap ${
-                              isDeprecatedP256Ca ? "text-[#cb2431]" : "text-[#171717]"
-                            }`}
-                          >
-                            <div>{cert.crypto.publicKeyLabel}</div>
-                            {isDeprecatedP256Ca && (
-                              <div className="mt-0.5 font-sans text-[11px] text-[#cb2431]">
-                                Chrome cutoff Mar 15, 2027
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#666666]">
-                            {cert.crypto.signatureAlgorithm}
-                          </td>
-                          <td className="py-2.5 text-right tabular-nums whitespace-nowrap text-[#666666]">
-                            {cert.lifetimeDays.toLocaleString()}d
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {/* Next Steps */}
-          {report.recommendations.length > 0 && (
-            <section id="next-steps" className="mt-10 scroll-mt-8 border-t border-[#eaeaea] pt-8">
-              <div className="flex items-baseline justify-between gap-4">
-                <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                  {report.noActionNeeded ? "Status" : "Recommended next steps"}
-                </h3>
-                <span
-                  aria-hidden={!showWatermark}
-                  className={`select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
-                    showWatermark ? "opacity-100" : "opacity-0"
-                  }`}
-                >
-                  ismywebsitepostquantum.com
-                </span>
-              </div>
-
-              <ul className="mt-4 divide-y divide-[#f2f2f2]">
-                {report.recommendations.map((rec) => (
-                  <li key={rec.title} className="py-3 first:pt-0">
-                    <p
-                      className={`text-[14px] font-medium ${
-                        rec.priority === "good"
-                          ? "text-[#0a7f53]"
-                          : rec.priority === "now"
-                            ? "text-[#cb2431]"
-                            : "text-[#171717]"
-                      }`}
-                    >
-                      {rec.title}
-                    </p>
-                    <p className="mt-1 text-[13px] leading-[1.6] text-[#666666]">
-                      <LinkedCopy text={rec.detail} />
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
+        {/* Results / Loading Skeleton via Suspense */}
+        {checkPromise ? (
+          <Suspense fallback={<ReportSkeleton domain={activeDomain} />}>
+            <SuspendedCheckResult
+              promise={checkPromise}
+              domain={activeDomain}
+              copied={copied}
+              onCopyShare={(d) => void handleCopyShare(d)}
+              showWatermark={showWatermark}
+              showMaxTooltip={showMaxTooltip}
+              setShowMaxTooltip={setShowMaxTooltip}
+            />
+          </Suspense>
+        ) : loading ? (
+          <ReportSkeleton domain={activeDomain} />
+        ) : error ? (
+          <ErrorView message={error} />
+        ) : report ? (
+          <ReportView
+            report={report}
+            copied={copied}
+            onCopyShare={(d) => void handleCopyShare(d)}
+            showWatermark={showWatermark}
+            showMaxTooltip={showMaxTooltip}
+            setShowMaxTooltip={setShowMaxTooltip}
+          />
+        ) : null}
       </div>
 
       {/* Minimal Footer */}

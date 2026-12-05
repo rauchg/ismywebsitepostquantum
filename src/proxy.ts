@@ -100,6 +100,20 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Support progressive-enhancement form submissions (GET /?domain=...) with or without JS
+  if (pathname === "/" && request.nextUrl.searchParams.has("domain")) {
+    const rawDomain = request.nextUrl.searchParams.get("domain")?.trim() ?? "";
+    const clean = rawDomain
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .split("/")[0]
+      ?.trim();
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.search = "";
+    redirectUrl.pathname = clean ? `/${encodeURIComponent(clean)}` : "/";
+    return NextResponse.redirect(redirectUrl, 307);
+  }
+
   // Never interfere with Next.js App Router RSC/prefetch navigation
   if (
     request.headers.has("rsc") ||
