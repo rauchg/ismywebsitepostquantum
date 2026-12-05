@@ -695,7 +695,7 @@ export function Scanner({
                         setMcpAgent(e.target.value as McpAgentId);
                         setCopiedMcp(false);
                       }}
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      className="absolute inset-0 h-full w-full cursor-pointer text-[16px] opacity-0"
                     >
                       {MCP_AGENTS.map((agent) => (
                         <option key={agent.id} value={agent.id}>

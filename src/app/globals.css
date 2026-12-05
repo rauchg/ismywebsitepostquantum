@@ -11,6 +11,8 @@
 
 html {
   scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 html,
@@ -24,15 +26,18 @@ body {
 }
 
 button,
-a {
+a,
+input,
+textarea,
+select {
   touch-action: manipulation;
 }
 
-/* Prevent iOS Safari auto-zoom on form control focus */
-@media (max-width: 640px) {
+/* Prevent iOS Safari auto-zoom on form control focus across portrait, landscape, and iPad */
+@media (max-width: 640px), (hover: none), (pointer: coarse) {
   input,
   textarea,
   select {
-    font-size: 16px;
+    font-size: 16px !important;
   }
 }
