@@ -53,17 +53,22 @@ In parallel, separate raw `ClientHello` probes test:
 
 Evaluated by inspecting the full presented X.509 DER certificate chain (leaf, intermediates, and root) and parsing exact `SubjectPublicKeyInfo` and `signatureAlgorithm` OIDs.
 
-#### Algorithm Strength & Chrome CA Trust (28 points)
+#### Algorithm Strength & Chrome / Apple CA Trust (28 points)
 
-Authentication is only as strong as the weakest key in the chain. In addition, Chrome announced on December 3, 2026 that it will **stop trusting Certification Authority (CA) keys using ECDSA P-256 (`secp256r1`) starting March 15, 2027**, displaying a full-page interstitial to visitors. Any site chaining to an ECDSA P-256 intermediate or terminating root CA receives **0 / 40** on Certificates (no lifetime bonus), and is capped at **F** on and after March 15, 2027.
+Authentication is only as strong as the weakest key in the chain. In addition, both [Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/) (announced December 3, 2026) and [Apple Root Program Policy v2.1 (Section 1.7.1)](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62) (effective December 10, 2026) **stop trusting Certification Authority (CA) keys using ECDSA P-256 (`secp256r1`) starting March 15, 2027**. Under Apple's policy, for every Trust Purpose:
+- Effective **December 10, 2026**, a CA owner must not sign a Subordinate CA certificate that has an ECDSA P-256 key (including cross-certificates).
+- Effective **January 15, 2027**, a CA owner must not use an ECDSA P-256 key to sign a Subscriber certificate or a precertificate.
+- On **March 15, 2027**, Apple blocks all CA certificates currently in the Apple Root Program that have an ECDSA P-256 key (regardless of the key in a Subscriber certificate), matching Chrome's distrust cutoff. Apple also encourages CA owners to immediately stop issuing Subscriber certificates that have or are signed with an ECDSA P-256 key.
+
+Any site chaining to an ECDSA P-256 intermediate or terminating root CA receives **0 / 40** on Certificates (no lifetime bonus), and is capped at **F** on and after March 15, 2027. Chains with an ECDSA P-256 subordinate CA signed on or after December 10, 2026 or a leaf signed by an ECDSA P-256 CA on or after January 15, 2027 are also flagged with an Apple Root Program Policy v2.1 issuance-violation check (revocation risk ahead of March 15).
 
 | Certificate Chain Posture | Points | Rationale |
 | --- | ---: | --- |
 | Full post-quantum chain (`ML-DSA` / `SLH-DSA`) | 28 | Standardized NIST post-quantum signatures across leaf and intermediates |
 | Strong classical interim (`P-384`, `P-521`, `RSA-3072+`) | 24 | Aligns with NSA interim PKI guidance while public browsers prepare Merkle Tree Certificates |
 | Classical `RSA-2048` | 18 | Most common classical certificate today (NSA guidance prefers `RSA-3072`/`P-384` and allows `RSA-2048` only for legacy roots, serving as a practical stopgap on the public web) |
-| Non-CNSA ECC / EdDSA leaf under non-P-256 CA (`ECDSA P-256` leaf, `Ed25519`, `Ed448`) | 2 | Excluded from the NSA's approved interim list; Chrome also strongly encourages migrating server leaf keys off P-256 |
-| Chains to an `ECDSA P-256` CA (intermediate or terminating root) | 0 | Chrome stops trusting P-256 CA keys on March 15, 2027 (full-page warning); also forfeits the 12-point lifetime bonus (`0 / 40` total), and caps overall grade at `F` on/after March 15, 2027 |
+| Non-CNSA ECC / EdDSA leaf under non-P-256 CA (`ECDSA P-256` leaf, `Ed25519`, `Ed448`) | 2 | Excluded from the NSA's approved interim list; Chrome and Apple both encourage migrating server leaf keys off P-256 |
+| Chains to an `ECDSA P-256` CA (intermediate or terminating root) | 0 | Chrome stops trusting and Apple blocks P-256 CA keys on March 15, 2027 (Apple bans P-256 CA subscriber signing Jan 15, 2027); also forfeits the 12-point lifetime bonus (`0 / 40` total), and caps overall grade at `F` on/after March 15, 2027 |
 | Weak (`RSA < 2048`, `SHA-1`/`MD5` on leaf or intermediate), expired, or untrusted chain | 0–4 | Fails baseline trust or uses deprecated cryptography (`0` if expired/untrusted, no lifetime bonus) |
 
 #### Certificate Lifetime: Rotation Agility Proxy (12 points)
@@ -88,7 +93,7 @@ Certificate lifetime is largely set by the CA and serves as a proxy for automate
 | **A-** | `82–87` | `ML-KEM` traffic active + longer-lived `RSA-2048` chain |
 | **B+** | `75–81` | `ML-KEM` traffic active + `RSA-2048` with `TLSv1.0`/`1.1` still enabled |
 | **B** | `65–74` | Partial post-quantum adoption (e.g. legacy Kyber draft, or `ML-KEM` + `P-256` leaf under a non-P-256 CA) |
-| **C** | `50–64` | `ML-KEM` traffic + `P-256` CA losing Chrome trust on March 15, 2027, or classical TLS with stronger interim curves |
+| **C** | `50–64` | `ML-KEM` traffic + `P-256` CA losing Chrome and Apple trust on March 15, 2027, or classical TLS with stronger interim curves |
 | **D** | `35–49` | Classical TLS only (e.g. `X25519` + `RSA-2048` cert) |
 | **F** | `0–34` | Pure 256-bit ECC end-to-end (`X25519`/`P-256` key exchange + `P-256` chain), broken/legacy TLS, or any `P-256` CA chain on/after March 15, 2027 |
 
@@ -110,6 +115,7 @@ Certificate lifetime is largely set by the CA and serves as a proxy for automate
 
 ## Changelog
 
+- **2026-12-10:** Added [Apple Root Program Policy v2.1 (Section 1.7.1)](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62) ECDSA P-256 CA deprecation milestones (immediate ban on signing P-256 subordinate CAs, January 15, 2027 ban on P-256 CA signing of subscriber certificates, and March 15, 2027 block of all P-256 CAs alongside Chrome) and policy-violation checks flagging P-256 sub-CAs or subscriber certificates issued on or after those dates.
 - **2026-12-04:** Shipped the public Streamable HTTP MCP server (`/mcp`), versioned REST API (`/api/v1/check`), OpenAPI 3.1 contract (`/openapi.json`), RFC 9727 API catalog, MCP discovery metadata (`/.well-known/ai-catalog.json`, `/mcp/server-card`, `/server.json`), agent skills index, and Markdown content negotiation (`Accept: text/markdown`).
 - **2026-12-04:** Penalized ECDSA P-256 CAs (intermediate or terminating root) to `0 / 40` certificate points with a live countdown to [Chrome's March 15, 2027 P-256 CA distrust deadline](https://blog.google/security/keeping-https-connections-safe-in-chrome/) (and `F` grade cap on/after March 15, 2027), and tightened P-256 leaf key scoring (`2` pts, down from `6`).
 - **2026-12-03:** Launched live TLS 1.3 `X25519MLKEM768` handshake probe and X.509 certificate chain inspector.

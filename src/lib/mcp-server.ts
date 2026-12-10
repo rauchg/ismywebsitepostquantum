@@ -132,7 +132,7 @@ export const mcpHandler = createMcpHandler(
       {
         title: "Check website post-quantum TLS readiness",
         description:
-          "Run a live wire-level TLS 1.3 handshake offering X25519MLKEM768 and inspect the presented X.509 certificate chain for one public domain. Returns a 0-100 score, A+ to F grade, negotiated key exchange group, minimum TLS version, static RSA fallback check, Chrome March 15, 2027 ECDSA P-256 CA distrust check, certificate chain details, and prioritized recommendations. Complete results are cached for 5 minutes; private IPs and localhost are rejected.",
+          "Run a live wire-level TLS 1.3 handshake offering X25519MLKEM768 and inspect the presented X.509 certificate chain for one public domain. Returns a 0-100 score, A+ to F grade, negotiated key exchange group, minimum TLS version, static RSA fallback check, Chrome and Apple March 15, 2027 ECDSA P-256 CA distrust check, certificate chain details, and prioritized recommendations. Complete results are cached for 5 minutes; private IPs and localhost are rejected.",
         inputSchema: checkDomainInputSchema,
         outputSchema: checkDomainOutputSchema,
         annotations: {
@@ -265,7 +265,7 @@ export const mcpHandler = createMcpHandler(
       {
         title: "Get post-quantum scoring methodology",
         description:
-          "Retrieve the complete 100-point scoring rubric, letter grade thresholds, NIST/IETF/NSA/CA-B Forum references, and Chrome March 15, 2027 ECDSA P-256 CA distrust rule used by Is my website post-quantum?. Performs no network scan and requires no arguments.",
+          "Retrieve the complete 100-point scoring rubric, letter grade thresholds, NIST/IETF/NSA/CA-B Forum references, and Chrome and Apple March 15, 2027 ECDSA P-256 CA distrust rules used by Is my website post-quantum?. Performs no network scan and requires no arguments.",
         inputSchema: emptyInputSchema,
         outputSchema: docOutputSchema,
         annotations: {
@@ -343,7 +343,7 @@ export const mcpHandler = createMcpHandler(
       {
         title: "Post-quantum TLS scoring methodology",
         description:
-          "Complete 100-point scoring rubric, grade thresholds, and Chrome P-256 CA cutoff rules.",
+          "Complete 100-point scoring rubric, grade thresholds, and Chrome and Apple P-256 CA cutoff rules.",
         mimeType: "text/markdown",
       },
       async (uri) => ({
@@ -382,7 +382,7 @@ export const mcpHandler = createMcpHandler(
       version: MCP_SERVER_VERSION,
     },
     instructions:
-      "Use check_domain to run a live post-quantum TLS 1.3 handshake probe (X25519MLKEM768) and X.509 certificate chain audit for any public website. Use get_scoring_methodology to explain the 100-point rubric and Chrome March 15, 2027 ECDSA P-256 CA distrust rule, and get_developer_docs for API, MCP, and rate-limit documentation. All tools are public and read-only.",
+      "Use check_domain to run a live post-quantum TLS 1.3 handshake probe (X25519MLKEM768) and X.509 certificate chain audit for any public website. Use get_scoring_methodology to explain the 100-point rubric and Chrome and Apple March 15, 2027 ECDSA P-256 CA distrust rules, and get_developer_docs for API, MCP, and rate-limit documentation. All tools are public and read-only.",
     telemetry: false,
   }
 );

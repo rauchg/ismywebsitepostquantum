@@ -133,7 +133,7 @@ const JSON_LD = {
       featureList: [
         "Live raw TLS 1.3 X25519MLKEM768 handshake probe",
         "Full X.509 DER certificate chain inspection",
-        "Chrome March 15, 2027 ECDSA P-256 CA distrust detection",
+        "Chrome and Apple March 15, 2027 ECDSA P-256 CA distrust detection",
         `Public Streamable HTTP MCP server at ${MCP_URL}`,
       ],
       author: {

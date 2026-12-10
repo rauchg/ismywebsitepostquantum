@@ -8,7 +8,7 @@ export const dynamic = "force-static";
 export const metadata: Metadata = {
   title: "Scoring Methodology - Is my website post-quantum?",
   description:
-    "Complete 100-point post-quantum TLS scoring rubric covering ML-KEM key exchange, minimum TLS version, X.509 certificate chain strength, Chrome's March 15, 2027 P-256 CA cutoff, and certificate lifetimes.",
+    "Complete 100-point post-quantum TLS scoring rubric covering ML-KEM key exchange, minimum TLS version, X.509 certificate chain strength, Chrome and Apple's March 15, 2027 P-256 CA cutoff, and certificate lifetimes.",
   alternates: {
     canonical: "/methodology",
   },
@@ -122,8 +122,38 @@ export default function MethodologyPage() {
         </p>
 
         <h3 className="mt-5 text-[15px] font-semibold text-[#171717]">
-          Algorithm Strength &amp; Chrome CA Trust (28 points)
+          Algorithm Strength &amp; Chrome / Apple CA Trust (28 points)
         </h3>
+        <p className="mt-2 text-[#666666]">
+          Both{" "}
+          <a
+            href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#171717] underline underline-offset-2"
+          >
+            Chrome
+          </a>{" "}
+          (announced December 3, 2026) and{" "}
+          <a
+            href="https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#171717] underline underline-offset-2"
+          >
+            Apple Root Program Policy v2.1 (Section 1.7.1)
+          </a>{" "}
+          (effective December 10, 2026) end trust in ECDSA P-256 CA keys on{" "}
+          <strong className="font-medium text-[#171717]">March 15, 2027</strong>. Under Apple&apos;s
+          policy, CA owners also must not sign new Subordinate CA certificates with an ECDSA P-256
+          key (including cross-certificates) effective December 10, 2026, must not use an ECDSA
+          P-256 key to sign Subscriber certificates or precertificates starting{" "}
+          <strong className="font-medium text-[#171717]">January 15, 2027</strong>, and are
+          encouraged to immediately stop issuing Subscriber certificates that have or are signed
+          with an ECDSA P-256 key. Apple&apos;s March 15, 2027 block applies to all ECDSA P-256 CA
+          certificates in the Apple Root Program across every Trust Purpose, regardless of the
+          Subscriber certificate&apos;s key type.
+        </p>
         <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[#444444]">
           <li>
             <strong className="font-medium text-[#171717]">28 pts:</strong> Full post-quantum chain
@@ -144,13 +174,18 @@ export default function MethodologyPage() {
             <strong className="font-medium text-[#171717]">2 pts:</strong> Non-CNSA ECC or EdDSA
             leaf under a non-P-256 CA (<code className="font-mono text-[13px]">P-256</code> leaf,{" "}
             <code className="font-mono text-[13px]">Ed25519</code>,{" "}
-            <code className="font-mono text-[13px]">Ed448</code>)
+            <code className="font-mono text-[13px]">Ed448</code>). Chrome, Apple, and the NSA
+            advisory all encourage migrating server leaf keys off P-256.
           </li>
           <li>
             <strong className="font-medium text-[#171717]">0 pts (0/40 total):</strong> Chains to an
-            ECDSA P-256 intermediate or terminating root CA. Chrome stops trusting P-256 CA keys on
-            March 15, 2027; affected chains forfeit the lifetime bonus now and are capped at grade F
-            on and after March 15, 2027.
+            ECDSA P-256 intermediate or terminating root CA. Chrome stops trusting and Apple blocks
+            P-256 CA keys on March 15, 2027 (with Apple banning P-256 CA subscriber signing on
+            January 15, 2027); affected chains forfeit the lifetime bonus now and are capped at
+            grade F on and after March 15, 2027. Chains with a P-256 subordinate CA signed on or
+            after December 10, 2026 or a leaf signed by a P-256 CA on or after January 15, 2027 are
+            also flagged as Apple Root Program Policy v2.1 issuance violations (revocation risk
+            ahead of March 15).
           </li>
           <li>
             <strong className="font-medium text-[#171717]">0-4 pts:</strong> Weak cryptography (RSA

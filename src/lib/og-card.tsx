@@ -467,8 +467,8 @@ function buildReportSubtitle(report: SiteScoreReport): string {
   if (p256Dep?.affected) {
     const countdown = formatChromeP256Countdown(p256Dep.daysUntilCutoff);
     const trustClause = !p256Dep.cutoffPassed
-      ? `chains to a P-256 CA Chrome stops trusting Mar 15, 2027 (${countdown}).`
-      : `chains to a P-256 CA Chrome stopped trusting Mar 15, 2027.`;
+      ? `chains to a P-256 CA Chrome & Apple stop trusting Mar 15, 2027 (${countdown}).`
+      : `chains to a P-256 CA Chrome & Apple stopped trusting Mar 15, 2027.`;
     if (report.traffic.status === "post-quantum") {
       return `${group} active on ${report.raw.tlsVersion}, but ${trustClause}`;
     }
@@ -505,10 +505,10 @@ export async function renderReportOgImage(
     certDetails.push("ECDSA P-256 CA");
     certDetails.push(
       days > 0
-        ? `Chrome distrust in ${days}d`
+        ? `Chrome & Apple distrust in ${days}d`
         : days === 0
-          ? "Chrome distrust today"
-          : "Untrusted in Chrome"
+          ? "Chrome & Apple distrust today"
+          : "Untrusted in Chrome & Apple"
     );
   } else if (leaf) {
     certDetails.push(leaf.crypto.publicKeyLabel);

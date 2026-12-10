@@ -136,6 +136,38 @@ const AUTHORITY_LINKS: { phrase: string; url: string }[] = [
     url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
   },
   {
+    phrase: "Apple blocks P-256 CA keys",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple blocked P-256 CA keys",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple blocks P-256 CAs",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple blocked P-256 CAs",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple blocks",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple blocked",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple's P-256 CA block",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
+    phrase: "Apple Root Program Policy v2.1",
+    url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
+  },
+  {
     phrase: "The NSA advisory",
     url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
   },
@@ -293,6 +325,7 @@ export function Scanner({
   const [copiedMcp, setCopiedMcp] = useState(false);
   const [showWatermark, setShowWatermark] = useState(false);
   const [showMaxTooltip, setShowMaxTooltip] = useState(false);
+  const [activeChangelogId, setActiveChangelogId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const watermarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -379,6 +412,17 @@ export function Scanner({
     };
   }, [flashWatermark]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncHash = () => {
+      const raw = window.location.hash.replace(/^#/, "");
+      setActiveChangelogId(raw.startsWith("changelog-") ? raw : null);
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
   const resetToHome = useCallback((pushHistory: boolean) => {
     abortRef.current?.abort();
     if (inputRef.current) {
@@ -390,8 +434,9 @@ export function Scanner({
     setCopied(false);
     setShowMaxTooltip(false);
     if (typeof window !== "undefined") {
-      if (pushHistory && window.location.pathname !== "/") {
+      if (pushHistory && (window.location.pathname !== "/" || window.location.hash)) {
         window.history.pushState(null, "", "/");
+        setActiveChangelogId(null);
       }
       document.title = "Is my website post-quantum?";
       if (pushHistory && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
@@ -490,6 +535,7 @@ export function Scanner({
     if (
       el &&
       typeof window !== "undefined" &&
+      !window.location.hash &&
       window.matchMedia?.("(hover: hover) and (pointer: fine)").matches &&
       (!active || active === document.body || active === document.documentElement)
     ) {
@@ -791,7 +837,7 @@ export function Scanner({
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
                     Checks the full X.509 chain for key strength, rotation lifetime, and ECDSA P-256
-                    CAs losing Chrome trust on March 15, 2027.
+                    CAs losing Chrome and Apple trust on March 15, 2027.
                   </p>
                 </div>
               </div>
@@ -825,15 +871,19 @@ export function Scanner({
                 </div>
                 <div>
                   <h3 className="text-[13px] font-semibold text-[#171717]">
-                    Chrome P-256 CA cutoff
+                    P-256 CA trust cutoff
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
                     Starting <strong className="font-semibold text-[#666666]">March 15, 2027</strong>
                     ,{" "}
                     <SourceLink href="https://blog.google/security/keeping-https-connections-safe-in-chrome/">
-                      Chrome distrusts P-256 CA keys
+                      Chrome
                     </SourceLink>{" "}
-                    and shows visitors a full-page warning.
+                    and{" "}
+                    <SourceLink href="https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62">
+                      Apple
+                    </SourceLink>{" "}
+                    distrust P-256 CA keys (Apple halts P-256 CA signing Jan 15).
                   </p>
                 </div>
                 <div>
@@ -856,61 +906,122 @@ export function Scanner({
               </div>
             </section>
 
-            <section aria-label="Changelog" className="border-t border-[#eaeaea] pt-6">
+            <section
+              id="changelog"
+              aria-label="Changelog"
+              className="scroll-mt-8 border-t border-[#eaeaea] pt-6"
+            >
               <h2 className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]">
                 Changelog
               </h2>
-              <ul className="mt-2.5 space-y-2 text-[12px] leading-[1.5] text-[#666666] sm:mt-3 sm:space-y-2.5 sm:text-[13px] sm:leading-[1.55]">
-                <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                  <time
-                    dateTime="2026-12-04"
-                    className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
-                  >
-                    2026-12-04
-                  </time>
-                  <span>
-                    Shipped public Streamable HTTP{" "}
-                    <Link
-                      href="/docs"
-                      className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+              <ul className="mt-2 space-y-0.5 text-[12px] leading-[1.5] text-[#666666] sm:mt-2.5 sm:space-y-1 sm:text-[13px] sm:leading-[1.55]">
+                {(
+                  [
+                    {
+                      id: "changelog-2026-12-10",
+                      date: "2026-12-10",
+                      content: (
+                        <>
+                          Added{" "}
+                          <a
+                            href="https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                          >
+                            Apple Root Program Policy v2.1
+                          </a>{" "}
+                          ECDSA P-256 CA deprecation milestones (sub-CA signing banned immediately,
+                          subscriber signing banned Jan 15, 2027, all P-256 CAs blocked Mar 15, 2027
+                          alongside Chrome) and policy-violation checks flagging P-256 sub-CAs or
+                          subscriber certs issued past those dates.
+                        </>
+                      ),
+                    },
+                    {
+                      id: "changelog-2026-12-04-mcp",
+                      date: "2026-12-04",
+                      content: (
+                        <>
+                          Shipped public Streamable HTTP{" "}
+                          <Link
+                            href="/docs"
+                            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                          >
+                            MCP server (/mcp)
+                          </Link>
+                          , versioned JSON API (/api/v1/check), OpenAPI spec, and Markdown
+                          negotiation.
+                        </>
+                      ),
+                    },
+                    {
+                      id: "changelog-2026-12-04-chrome-p256",
+                      date: "2026-12-04",
+                      content: (
+                        <>
+                          Demoted ECDSA P-256 CAs to 0/40 certificate points ahead of{" "}
+                          <a
+                            href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                          >
+                            Chrome&apos;s March 15, 2027 distrust
+                          </a>{" "}
+                          and tightened P-256 leaf scoring.
+                        </>
+                      ),
+                    },
+                    {
+                      id: "changelog-2026-12-03",
+                      date: "2026-12-03",
+                      content: (
+                        <>
+                          Launched live TLS 1.3 ML-KEM handshake probe and X.509 certificate chain
+                          inspector.
+                        </>
+                      ),
+                    },
+                  ] as const
+                ).map((entry) => {
+                  const isActive = activeChangelogId === entry.id;
+                  return (
+                    <li
+                      key={entry.id}
+                      id={entry.id}
+                      className={`group/row -mx-2 flex scroll-mt-12 flex-col gap-0.5 rounded-md px-2 py-1.5 transition-colors sm:flex-row sm:items-baseline sm:gap-3 target:bg-[#fef9c3] target:text-[#171717] target:[&_a]:decoration-[#ca8a04]/50 ${
+                        isActive
+                          ? "bg-[#fef9c3] text-[#171717] [&_a]:decoration-[#ca8a04]/50"
+                          : ""
+                      }`}
                     >
-                      MCP server (/mcp)
-                    </Link>
-                    , versioned JSON API (/api/v1/check), OpenAPI spec, and Markdown negotiation.
-                  </span>
-                </li>
-                <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                  <time
-                    dateTime="2026-12-04"
-                    className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
-                  >
-                    2026-12-04
-                  </time>
-                  <span>
-                    Demoted ECDSA P-256 CAs to 0/40 certificate points ahead of{" "}
-                    <a
-                      href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
-                    >
-                      Chrome&apos;s March 15, 2027 distrust
-                    </a>{" "}
-                    and tightened P-256 leaf scoring.
-                  </span>
-                </li>
-                <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                  <time
-                    dateTime="2026-12-03"
-                    className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
-                  >
-                    2026-12-03
-                  </time>
-                  <span>
-                    Launched live TLS 1.3 ML-KEM handshake probe and X.509 certificate chain
-                    inspector.
-                  </span>
-                </li>
+                      <a
+                        href={`#${entry.id}`}
+                        onClick={() => setActiveChangelogId(entry.id)}
+                        aria-label={`Link to ${entry.date} changelog entry`}
+                        className={`group/anchor shrink-0 font-mono text-[11px] tabular-nums transition sm:text-[12px] group-target/row:text-[#854d0e] ${
+                          isActive
+                            ? "text-[#854d0e]"
+                            : "text-[#8f8f8f] hover:text-[#171717]"
+                        }`}
+                      >
+                        <time dateTime={entry.date}>{entry.date}</time>
+                        <span
+                          aria-hidden="true"
+                          className={`ml-1 transition-opacity group-target/row:opacity-75 ${
+                            isActive
+                              ? "opacity-75"
+                              : "opacity-0 group-hover/anchor:opacity-60 group-focus-visible/anchor:opacity-60"
+                          }`}
+                        >
+                          #
+                        </span>
+                      </a>
+                      <span>{entry.content}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           </div>
@@ -1196,7 +1307,7 @@ export function Scanner({
                             <div>{cert.crypto.publicKeyLabel}</div>
                             {isDeprecatedP256Ca && (
                               <div className="mt-0.5 font-sans text-[11px] text-[#cb2431]">
-                                Chrome cutoff Mar 15, 2027
+                                Chrome &amp; Apple cutoff Mar 15, 2027
                               </div>
                             )}
                           </td>

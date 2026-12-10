@@ -33,10 +33,12 @@ export default function AboutPage() {
           classical X25519 or ML-KEM-768 remains secure.
         </p>
         <p className="mt-3 text-[#666666]">
-          At the same time, web PKI is undergoing two major shifts: Chrome stops trusting ECDSA
-          P-256 Certification Authority keys on March 15, 2027, and the CA/Browser Forum maximum
-          leaf certificate lifetime is dropping from 200 days in 2026 to 100 days in March 2027 and
-          47 days in 2029 as browsers prepare for Merkle Tree Certificates.
+          At the same time, web PKI is undergoing two major shifts: Chrome and Apple stop trusting
+          ECDSA P-256 Certification Authority keys on March 15, 2027 (with Apple banning P-256 CA
+          subordinate issuance on December 10, 2026 and subscriber signing on January 15, 2027), and
+          the CA/Browser Forum maximum leaf certificate lifetime is dropping from 200 days in 2026
+          to 100 days in March 2027 and 47 days in 2029 as browsers prepare for Merkle Tree
+          Certificates.
         </p>
       </section>
 

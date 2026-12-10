@@ -19,7 +19,11 @@ export interface PillarEvaluation {
 }
 
 export const CHROME_P256_CA_CUTOFF_DATE = "2027-03-15";
+export const APPLE_P256_SUBCA_CUTOFF_DATE = "2026-12-10";
+export const APPLE_P256_CA_SIGNING_CUTOFF_DATE = "2027-01-15";
 const CHROME_P256_CA_CUTOFF_UTC_MS = Date.UTC(2027, 2, 15);
+const APPLE_P256_SUBCA_CUTOFF_UTC_MS = Date.UTC(2026, 11, 10);
+const APPLE_P256_CA_SIGNING_CUTOFF_UTC_MS = Date.UTC(2027, 0, 15);
 const MS_PER_DAY = 86_400_000;
 
 export function getDaysUntilChromeP256Cutoff(now: Date = new Date()): number {
@@ -139,6 +143,30 @@ export function scoreProbeResult(
   const caCertsInPath = [...intermediates, ...(terminatingRoot ? [terminatingRoot] : [])];
   const p256CaCerts = caCertsInPath.filter(isEcP256);
   const p256Ca = p256CaCerts[0] ?? null;
+  const leafIssuer = certs.chain[1] ?? null;
+  const leafValidFromMs = leaf ? Date.parse(leaf.validFrom) : Number.NaN;
+  const appleP256LeafSigningViolation = Boolean(
+    certs.available &&
+      leaf &&
+      leafIssuer &&
+      isEcP256(leafIssuer) &&
+      !Number.isNaN(leafValidFromMs) &&
+      leafValidFromMs >= APPLE_P256_CA_SIGNING_CUTOFF_UTC_MS
+  );
+  const appleP256SubCaViolationCert = certs.available
+    ? (caCertsInPath.find((c) => {
+        if (!isEcP256(c)) return false;
+        if (c.role === "root" && c.subject === c.issuer) return false;
+        const ms = Date.parse(c.validFrom);
+        return !Number.isNaN(ms) && ms >= APPLE_P256_SUBCA_CUTOFF_UTC_MS;
+      }) ?? null)
+    : null;
+  const applePolicyViolationNote =
+    appleP256LeafSigningViolation && leaf
+      ? ` Additionally, this leaf certificate was issued on ${leaf.validFrom.slice(0, 10)} using an ECDSA P-256 CA key, violating Apple Root Program Policy v2.1 (effective January 15, 2027) and risking revocation before March 15.`
+      : appleP256SubCaViolationCert
+        ? ` Additionally, the ECDSA P-256 subordinate CA (${appleP256SubCaViolationCert.subject}) was signed on ${appleP256SubCaViolationCert.validFrom.slice(0, 10)}, violating Apple Root Program Policy v2.1 (effective December 10, 2026) and risking revocation before March 15.`
+        : "";
   const daysUntilChromeP256Cutoff = getDaysUntilChromeP256Cutoff(now);
   const chromeP256CutoffPassed = daysUntilChromeP256Cutoff <= 0;
   const chromeP256Countdown = formatChromeP256Countdown(daysUntilChromeP256Cutoff);
@@ -322,14 +350,15 @@ export function scoreProbeResult(
       certHygieneScore = 0;
       certStatus = "weak";
       certLabel = !chromeP256CutoffPassed
-        ? `Chrome distrusts P-256 CA ${chromeP256Countdown}`
+        ? `Chrome & Apple distrust P-256 CA ${chromeP256Countdown}`
         : daysUntilChromeP256Cutoff === 0
-          ? "Chrome distrusts P-256 CA today"
-          : "Untrusted in Chrome (P-256 CA)";
+          ? "Chrome & Apple distrust P-256 CA today"
+          : "Untrusted in Chrome & Apple (P-256 CA)";
       certHeadline = `${leaf.crypto.publicKeyLabel} leaf under P-256 ${p256Ca.role} CA`;
-      certSummary = !chromeP256CutoffPassed
-        ? `This certificate chains to an ECDSA P-256 ${p256Ca.role} CA (${p256Ca.subject}). Chrome stops trusting P-256 CA keys on March 15, 2027 (${chromeP256Countdown}) and will display a full-page warning to visitors. Replace it with a certificate from a CNSA 1.0 compliant CA (P-384 or RSA-3072+).`
-        : `This certificate chains to an ECDSA P-256 ${p256Ca.role} CA (${p256Ca.subject}). Chrome stopped trusting P-256 CA keys on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and displays a full-page warning to visitors. Replace it immediately with a certificate from a CNSA 1.0 compliant CA (P-384 or RSA-3072+).`;
+      certSummary = (!chromeP256CutoffPassed
+        ? `This certificate chains to an ECDSA P-256 ${p256Ca.role} CA (${p256Ca.subject}). Chrome stops trusting and Apple blocks P-256 CA keys on March 15, 2027 (${chromeP256Countdown}), after Apple bans P-256 CA subscriber signing on January 15, 2027. Replace it with a certificate from a CNSA 1.0 compliant CA (P-384 or RSA-3072+).`
+        : `This certificate chains to an ECDSA P-256 ${p256Ca.role} CA (${p256Ca.subject}). Chrome stopped trusting and Apple blocked P-256 CA keys on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}), causing browsers to reject connections. Replace it immediately with a certificate from a CNSA 1.0 compliant CA (P-384 or RSA-3072+).`) +
+        applePolicyViolationNote;
     } else if (allPQ) {
       certKeyScore = 28;
       certHygieneScore = 12;
@@ -375,7 +404,7 @@ export function scoreProbeResult(
         certSummary = weakLinkIntermediate
           ? `Although the leaf uses ${leaf.crypto.publicKeyLabel}, its intermediate (${weakLinkIntermediate.subject}) uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Authentication is only as strong as the weakest key in the chain.`
           : isEcP256(leaf)
-            ? "This server certificate uses an ECDSA P-256 leaf key under a non-P-256 CA. While Chrome's March 15, 2027 distrust deadline specifically targets P-256 CAs, Chrome and the NSA advisory strongly encourage migrating server keys off P-256 to P-384 or RSA-3072+."
+            ? "This server certificate uses an ECDSA P-256 leaf key under a non-P-256 CA. While Chrome's March 15, 2027 distrust deadline and Apple's P-256 CA block specifically target P-256 CAs, Chrome, Apple, and the NSA advisory all encourage migrating server leaf keys off P-256 to P-384 or RSA-3072+."
             : "The NSA advisory asks organizations to replace elliptic curves other than P-384 and P-521 (and EdDSA), and independent analysis suggests 256-bit curves are the main concern. If your CA supports it, issue P-384 or RSA-3072 certificates.";
       }
 
@@ -440,7 +469,7 @@ export function scoreProbeResult(
                   status: "fail" as const,
                 },
                 {
-                  label: "Chrome CA trust",
+                  label: "Chrome & Apple CA trust",
                   value: !chromeP256CutoffPassed
                     ? `Ends Mar 15, 2027 (${chromeP256Countdown})`
                     : daysUntilChromeP256Cutoff === 0
@@ -448,6 +477,24 @@ export function scoreProbeResult(
                       : `Ended Mar 15, 2027 (${chromeP256Countdown})`,
                   status: "fail" as const,
                 },
+                ...(appleP256LeafSigningViolation
+                  ? [
+                      {
+                        label: "Apple P-256 signing policy",
+                        value: `Violated (leaf issued ${leaf.validFrom.slice(0, 10)}, after Jan 15, 2027)`,
+                        status: "fail" as const,
+                      },
+                    ]
+                  : []),
+                ...(appleP256SubCaViolationCert
+                  ? [
+                      {
+                        label: "Apple P-256 sub-CA policy",
+                        value: `Violated (CA issued ${appleP256SubCaViolationCert.validFrom.slice(0, 10)}, after Dec 10, 2026)`,
+                        status: "fail" as const,
+                      },
+                    ]
+                  : []),
               ]
             : weakLinkIntermediate
               ? [
@@ -509,7 +556,7 @@ export function scoreProbeResult(
   else if (overallScore >= 35) grade = "D";
   else grade = "F";
 
-  // Once Chrome's March 15, 2027 cutoff passes, P-256 CA chains trigger full-page browser warnings.
+  // Once Chrome and Apple's March 15, 2027 cutoff passes, P-256 CA chains trigger full-page browser warnings.
   if (chromeP256CaDeprecation && chromeP256CutoffPassed) {
     grade = "F";
   }
@@ -525,11 +572,11 @@ export function scoreProbeResult(
     noActionNeeded = true;
   } else if (trafficStatus === "post-quantum" && chromeP256CaDeprecation) {
     verdict = !chromeP256CutoffPassed
-      ? "Post-quantum traffic, P-256 CA losing Chrome trust"
-      : "Post-quantum traffic, P-256 CA untrusted in Chrome";
+      ? "Post-quantum traffic, P-256 CA losing Chrome & Apple trust"
+      : "Post-quantum traffic, P-256 CA untrusted in Chrome & Apple";
     summary = !chromeP256CutoffPassed
-      ? `Traffic encryption is post-quantum, but this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}). Chrome stops trusting P-256 CAs on March 15, 2027 (${chromeP256Countdown}) and will show a full-page warning to visitors. See the steps below to replace it.`
-      : `Traffic encryption is post-quantum, but this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}). Chrome stopped trusting P-256 CAs on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and shows a full-page warning to visitors. See the steps below to replace it.`;
+      ? `Traffic encryption is post-quantum, but this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}). Chrome stops trusting and Apple blocks P-256 CAs on March 15, 2027 (${chromeP256Countdown}) and visitors will see a full-page warning. See the steps below to replace it.`
+      : `Traffic encryption is post-quantum, but this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}). Chrome stopped trusting and Apple blocked P-256 CAs on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and visitors see a full-page warning. See the steps below to replace it.`;
   } else if (trafficStatus === "post-quantum") {
     verdict = "Post-quantum traffic, classical certificates";
     summary =
@@ -550,8 +597,8 @@ export function scoreProbeResult(
 
   if (trafficStatus !== "post-quantum" && chromeP256CaDeprecation) {
     summary += !chromeP256CutoffPassed
-      ? ` In addition, this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}), which Chrome stops trusting on March 15, 2027 (${chromeP256Countdown}).`
-      : ` In addition, this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}), which Chrome stopped trusting on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}).`;
+      ? ` In addition, this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}), which Chrome stops trusting and Apple blocks on March 15, 2027 (${chromeP256Countdown}).`
+      : ` In addition, this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}), which Chrome stopped trusting and Apple blocked on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}).`;
   }
 
   // --- TAILORED RECOMMENDATIONS ---
@@ -616,9 +663,11 @@ export function scoreProbeResult(
         title: !chromeP256CutoffPassed
           ? `Replace P-256 CA certificate before March 15, 2027 (${chromeP256Countdown})`
           : "Replace distrusted P-256 CA certificate immediately",
-        detail: !chromeP256CutoffPassed
-          ? `Your certificate chains to ECDSA P-256 ${chromeP256CaDeprecation.caRole} CA "${chromeP256CaDeprecation.caSubject}". Chrome stops trusting P-256 CA keys on March 15, 2027 (${chromeP256Countdown}) and will display a full-page interstitial to visitors. Work with your CA or hosting provider to reissue under a CNSA 1.0 compliant CA (P-384 or RSA-3072+)${leafAlsoP256 ? ", and migrate your server leaf key off P-256 as well" : ""}.`
-          : `Your certificate chains to ECDSA P-256 ${chromeP256CaDeprecation.caRole} CA "${chromeP256CaDeprecation.caSubject}". Chrome stopped trusting P-256 CA keys on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and displays a full-page interstitial to visitors. Reissue immediately under a CNSA 1.0 compliant CA (P-384 or RSA-3072+)${leafAlsoP256 ? ", and migrate your server leaf key off P-256 as well" : ""}.`,
+        detail:
+          (!chromeP256CutoffPassed
+            ? `Your certificate chains to ECDSA P-256 ${chromeP256CaDeprecation.caRole} CA "${chromeP256CaDeprecation.caSubject}". Chrome stops trusting and Apple blocks P-256 CA keys on March 15, 2027 (${chromeP256Countdown}), and Apple prohibits CAs from using P-256 keys to sign subscriber certificates starting January 15, 2027. Work with your CA or hosting provider to reissue under a CNSA 1.0 compliant CA (P-384 or RSA-3072+)${leafAlsoP256 ? ", and migrate your server leaf key off P-256 as well" : ""}.`
+            : `Your certificate chains to ECDSA P-256 ${chromeP256CaDeprecation.caRole} CA "${chromeP256CaDeprecation.caSubject}". Chrome stopped trusting and Apple blocked P-256 CA keys on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}), triggering browser trust errors for visitors. Reissue immediately under a CNSA 1.0 compliant CA (P-384 or RSA-3072+)${leafAlsoP256 ? ", and migrate your server leaf key off P-256 as well" : ""}.`) +
+          applePolicyViolationNote,
       });
     } else if (effectiveChainTier === "non-cnsa-ecc") {
       recommendations.push({
@@ -626,7 +675,7 @@ export function scoreProbeResult(
         title: "Move server certificate key off P-256 to P-384 or RSA-3072",
         detail: weakLinkIntermediate
           ? `Your leaf is ${leaf.crypto.publicKeyLabel}, but intermediate "${weakLinkIntermediate.subject}" uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Choose a CA chain whose intermediate is also P-384 or RSA-3072+, and keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).`
-          : "While Chrome's March 15, 2027 distrust deadline specifically targets P-256 CAs, Chrome and the NSA advisory strongly encourage migrating server leaf keys off P-256 to P-384 or RSA-3072+. Keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).",
+          : "While Chrome's March 15, 2027 distrust deadline and Apple's P-256 CA block specifically target P-256 CAs, Chrome, Apple, and the NSA advisory all encourage migrating server leaf keys off P-256 to P-384 or RSA-3072+. Keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).",
       });
     } else if (effectiveChainTier === "rsa-2048") {
       recommendations.push({

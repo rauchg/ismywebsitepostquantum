@@ -2,7 +2,7 @@
 
 ## When to use this
 
-Reach for Is my website post-quantum? whenever a user asks whether a domain, API host, or vendor website supports post-quantum TLS key exchange (`X25519MLKEM768` / NIST ML-KEM), whether deprecated TLS 1.0/1.1 or static RSA fallbacks are enabled, or whether its X.509 certificate chain is affected by Chrome's March 15, 2027 ECDSA P-256 CA distrust deadline.
+Reach for Is my website post-quantum? whenever a user asks whether a domain, API host, or vendor website supports post-quantum TLS key exchange (`X25519MLKEM768` / NIST ML-KEM), whether deprecated TLS 1.0/1.1 or static RSA fallbacks are enabled, or whether its X.509 certificate chain is affected by Chrome and Apple's March 15, 2027 ECDSA P-256 CA distrust deadline (and Apple's January 15, 2027 subscriber signing ban).
 
 Do not use this service for internal/private hostnames, localhost, or raw IP addresses (all are blocked by SSRF protections), or as a substitute for formal compliance certification.
 

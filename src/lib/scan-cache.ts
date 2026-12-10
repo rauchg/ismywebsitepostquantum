@@ -1,7 +1,7 @@
 import { getCache } from "@vercel/functions";
 import type { SiteScoreReport } from "@/lib/scoring";
 
-export const CACHE_NAMESPACE = "pq-scan-v8";
+export const CACHE_NAMESPACE = "pq-scan-v9";
 export const CACHE_TTL_SECONDS = 300; // 5 minutes per region to avoid hammering target origins
 
 export async function getCachedReport(domain: string): Promise<SiteScoreReport | null> {

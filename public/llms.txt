@@ -14,7 +14,7 @@ Use Is my website post-quantum? when you need live wire-level verification of wh
 Best-fit agent tasks:
 - Auditing domains a project serves or depends on for X25519MLKEM768 (RFC 10024 / FIPS 203) support.
 - Detecting deprecated TLSv1.0 or TLSv1.1 acceptance and non-forward-secret static RSA key exchange (TLS_RSA_WITH_*).
-- Identifying certificate chains that rely on ECDSA P-256 intermediate or root CAs ahead of Chrome's March 15, 2027 distrust deadline.
+- Identifying certificate chains that rely on ECDSA P-256 intermediate or root CAs ahead of Chrome and Apple's March 15, 2027 distrust deadline (and Apple's January 15, 2027 subscriber signing ban).
 - Checking leaf certificate lifetimes against the CA/Browser Forum schedule (200 days in 2026, 100 days in March 2027, 47 days in 2029).
 
 How to call it:
@@ -62,12 +62,12 @@ Total Score = Traffic Encryption (0-60) + Certificates (0-40)
 - Also probes whether static non-forward-secret RSA key exchange (TLS_RSA_WITH_*) is accepted on TLS 1.2.
 
 ### Certificates (40 points)
-- Algorithm strength and Chrome CA trust (28 pts):
+- Algorithm strength and Chrome / Apple CA trust (28 pts):
   - Full post-quantum chain (ML-DSA / SLH-DSA): 28
   - Strong classical interim (P-384, P-521, RSA-3072+): 24
   - Classical RSA-2048: 18
   - Non-CNSA ECC / EdDSA leaf under non-P-256 CA (ECDSA P-256 leaf, Ed25519, Ed448): 2
-  - Chains to an ECDSA P-256 CA (intermediate or terminating root): 0 (forfeits lifetime bonus for 0/40 total ahead of Chrome's March 15, 2027 P-256 CA distrust; caps grade at F on/after March 15, 2027)
+  - Chains to an ECDSA P-256 CA (intermediate or terminating root): 0 (forfeits lifetime bonus for 0/40 total ahead of Chrome and Apple's March 15, 2027 P-256 CA distrust and Apple's January 15, 2027 P-256 CA subscriber signing ban; caps grade at F on/after March 15, 2027)
   - Weak (RSA < 2048, SHA-1/MD5), expired, or untrusted chain: 0-4 (0 if expired/untrusted, no lifetime bonus)
 - Certificate lifetime (proxy for automated rotation readiness, 12 pts, valid non-P-256-CA chains only):
   - <= 100 days (March 2027 CA/B Forum limit): 12

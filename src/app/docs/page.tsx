@@ -57,8 +57,8 @@ export default function DocsPage() {
           </li>
           <li>
             <code className="font-mono text-[13px] text-[#171717]">get_scoring_methodology</code>:
-            Retrieve the complete 100-point rubric, grade boundaries, and Chrome March 15, 2027
-            ECDSA P-256 CA distrust rule without running a network scan.
+            Retrieve the complete 100-point rubric, grade boundaries, and Chrome and Apple March 15,
+            2027 ECDSA P-256 CA distrust rules without running a network scan.
           </li>
           <li>
             <code className="font-mono text-[13px] text-[#171717]">get_developer_docs</code>:

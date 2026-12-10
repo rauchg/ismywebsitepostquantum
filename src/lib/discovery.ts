@@ -108,7 +108,7 @@ export function buildApiCatalog() {
 
 export const AGENT_SKILL_MD = `---
 name: post-quantum-tls
-description: Check any public website for post-quantum TLS key exchange (X25519MLKEM768 / ML-KEM), minimum TLS version, static RSA fallback, and X.509 certificate chain readiness including Chrome's March 15, 2027 ECDSA P-256 CA distrust deadline.
+description: Check any public website for post-quantum TLS key exchange (X25519MLKEM768 / ML-KEM), minimum TLS version, static RSA fallback, and X.509 certificate chain readiness including Chrome and Apple's March 15, 2027 ECDSA P-256 CA distrust deadline.
 ---
 
 # Post-Quantum TLS Check
@@ -120,7 +120,7 @@ Use Is my website post-quantum? to run live wire-level TLS 1.3 handshakes and X.
 Connect to \`${MCP_URL}\` using Streamable HTTP with no credentials.
 
 Available tools:
-- \`check_domain\`: Probes a public domain (e.g. \`vercel.com\`) and returns a 0-100 score, A+ to F grade, key exchange group, minimum TLS version, static RSA check, Chrome P-256 CA distrust status, full certificate chain, and recommendations.
+- \`check_domain\`: Probes a public domain (e.g. \`vercel.com\`) and returns a 0-100 score, A+ to F grade, key exchange group, minimum TLS version, static RSA check, Chrome and Apple P-256 CA distrust status, full certificate chain, and recommendations.
 - \`get_scoring_methodology\`: Returns the complete 100-point scoring rubric and grade boundaries.
 - \`get_developer_docs\`: Returns API, MCP, rate limit, and Markdown negotiation documentation.
 
@@ -135,7 +135,7 @@ Responses include \`overallScore\`, \`grade\`, \`verdict\`, \`traffic\`, \`certi
 ## When to use
 
 - Checking whether domains your application serves or calls negotiate \`X25519MLKEM768\`.
-- Auditing certificate chains for ECDSA P-256 CAs before Chrome stops trusting them on March 15, 2027.
+- Auditing certificate chains for ECDSA P-256 CAs before Chrome stops trusting and Apple blocks them on March 15, 2027 (and Apple halts P-256 CA subscriber signing on January 15, 2027).
 - Verifying that \`TLSv1.0\` / \`TLSv1.1\` and non-PFS static RSA key exchange are disabled.
 
 ## Limits
@@ -154,7 +154,7 @@ export function buildAgentSkillsIndex() {
         name: "post-quantum-tls",
         type: "skill-md",
         description:
-          "Check any public website for post-quantum TLS key exchange (X25519MLKEM768 / ML-KEM), minimum TLS version, and X.509 certificate chain readiness including Chrome's March 15, 2027 ECDSA P-256 CA cutoff.",
+          "Check any public website for post-quantum TLS key exchange (X25519MLKEM768 / ML-KEM), minimum TLS version, and X.509 certificate chain readiness including Chrome and Apple's March 15, 2027 ECDSA P-256 CA cutoff.",
         url: `${SITE_URL}/.well-known/agent-skills/post-quantum-tls/SKILL.md`,
         digest: `sha256:${digest}`,
       },
