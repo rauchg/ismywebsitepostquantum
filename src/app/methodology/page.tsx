@@ -54,8 +54,12 @@ export default function MethodologyPage() {
           NIST ML-KEM hybrids, pure ML-KEM, legacy Kyber draft, and classical curves. In parallel,
           separate raw probes test whether <code className="font-mono text-[13px]">TLSv1.0</code>,{" "}
           <code className="font-mono text-[13px]">TLSv1.1</code>,{" "}
-          <code className="font-mono text-[13px]">TLSv1.2</code>, and non-forward-secret static RSA
-          key exchange (<code className="font-mono text-[13px]">TLS_RSA_WITH_*</code>) are accepted.
+          <code className="font-mono text-[13px]">TLSv1.2</code>, non-forward-secret static RSA key
+          exchange (<code className="font-mono text-[13px]">TLS_RSA_WITH_*</code>), and TLS 1.2
+          finite-field Diffie-Hellman or DSA (<code className="font-mono text-[13px]">TLS_DHE_DSS_*</code>{" "}
+          / <code className="font-mono text-[13px]">TLS_DHE_RSA_*</code>, inspecting{" "}
+          <code className="font-mono text-[13px]">ServerKeyExchange</code> for sub-2048-bit or
+          non-safe-prime DH groups) are accepted.
         </p>
 
         <h3 className="mt-5 text-[15px] font-semibold text-[#171717]">Key Exchange (45 points)</h3>
@@ -65,7 +69,9 @@ export default function MethodologyPage() {
             hybrid (<code className="font-mono text-[13px]">X25519MLKEM768</code>,{" "}
             <code className="font-mono text-[13px]">SecP256r1MLKEM768</code>,{" "}
             <code className="font-mono text-[13px]">SecP384r1MLKEM1024</code>) or pure ML-KEM (
-            <code className="font-mono text-[13px]">MLKEM512/768/1024</code>)
+            <code className="font-mono text-[13px]">MLKEM512/768/1024</code>). NIST&apos;s December
+            30, 2026 transition schedule explicitly continues to allow 256-bit curves as one input
+            in an ML-KEM hybrid.
           </li>
           <li>
             <strong className="font-medium text-[#171717]">30 pts:</strong> Legacy draft{" "}
@@ -75,12 +81,33 @@ export default function MethodologyPage() {
           <li>
             <strong className="font-medium text-[#171717]">18 pts:</strong> Larger classical interim
             curves (<code className="font-mono text-[13px]">P-384</code>,{" "}
-            <code className="font-mono text-[13px]">P-521</code>)
+            <code className="font-mono text-[13px]">P-521</code>) - NIST acceptable through 2028,
+            deprecated after December 31, 2028, disallowed after December 31, 2032
           </li>
           <li>
-            <strong className="font-medium text-[#171717]">0 pts:</strong> Classical 256-bit ECC (
-            <code className="font-mono text-[13px]">X25519</code>,{" "}
-            <code className="font-mono text-[13px]">P-256</code>) or non-PFS key exchange
+            <strong className="font-medium text-[#171717]">0 pts:</strong> Standalone classical
+            256-bit ECC (<code className="font-mono text-[13px]">X25519</code>,{" "}
+            <code className="font-mono text-[13px]">P-256</code>) or non-PFS key exchange. Under
+            the{" "}
+            <a
+              href="https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[#171717] underline underline-offset-2"
+            >
+              December 30, 2026 USG Joint Statement
+            </a>{" "}
+            and{" "}
+            <a
+              href="https://csrc.nist.gov/projects/crypto-transitions"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[#171717] underline underline-offset-2"
+            >
+              NIST Cryptographic Algorithm Transitions
+            </a>
+            , standalone curves below 384 bits are deprecated now and disallowed after December 31,
+            2027.
           </li>
         </ul>
 
@@ -172,24 +199,32 @@ export default function MethodologyPage() {
           </li>
           <li>
             <strong className="font-medium text-[#171717]">2 pts:</strong> Non-CNSA ECC or EdDSA
-            leaf under a non-P-256 CA (<code className="font-mono text-[13px]">P-256</code> leaf,{" "}
+            leaf under a non-P-256 CA (<code className="font-mono text-[13px]">P-256</code>,{" "}
+            <code className="font-mono text-[13px]">P-224</code>,{" "}
             <code className="font-mono text-[13px]">Ed25519</code>,{" "}
-            <code className="font-mono text-[13px]">Ed448</code>). Chrome, Apple, and the NSA
-            advisory all encourage migrating server leaf keys off P-256.
+            <code className="font-mono text-[13px]">Ed448</code>). Under NIST&apos;s December 30,
+            2026 transition schedule, curves below 384 bits (P-256, P-224, Ed25519) are deprecated
+            now and disallowed after December 31, 2027 (Ed448 remains NIST-acceptable through 2028
+            but is excluded from CNSA 1.0).
           </li>
           <li>
             <strong className="font-medium text-[#171717]">0 pts (0/40 total):</strong> Chains to an
             ECDSA P-256 intermediate or terminating root CA. Chrome stops trusting and Apple blocks
             P-256 CA keys on March 15, 2027 (with Apple banning P-256 CA subscriber signing on
-            January 15, 2027); affected chains forfeit the lifetime bonus now and are capped at
+            January 15, 2027). Affected chains forfeit the lifetime bonus now and are capped at
             grade F on and after March 15, 2027. Chains with a P-256 subordinate CA signed on or
             after December 10, 2026 or a leaf signed by a P-256 CA on or after January 15, 2027 are
             also flagged as Apple Root Program Policy v2.1 issuance violations (revocation risk
             ahead of March 15).
           </li>
           <li>
-            <strong className="font-medium text-[#171717]">0-4 pts:</strong> Weak cryptography (RSA
-            &lt; 2048, SHA-1/MD5), expired, or untrusted chain
+            <strong className="font-medium text-[#171717]">0-4 pts:</strong> Weak or disallowed
+            cryptography (<code className="font-mono text-[13px]">DSA</code> keys or signatures,{" "}
+            <code className="font-mono text-[13px]">RSA &lt; 2048</code>,{" "}
+            <code className="font-mono text-[13px]">SHA-1/MD5</code>), expired, or untrusted chain.
+            Note: elliptic-curve pairing-based cryptography (also called out for immediate
+            mitigation in the December 30, 2026 USG Joint Statement) is not used in standard
+            WebPKI/HTTPS and is outside the scope of TLS probing.
           </li>
         </ul>
 

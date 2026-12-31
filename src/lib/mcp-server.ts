@@ -104,6 +104,21 @@ const checkDomainOutputSchema = z.object({
     min_tls_version: z.enum(["TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3", "inconclusive"]),
     accepts_rsa_key_exchange: z.enum(["accepted", "rejected", "inconclusive"]),
     rsa_key_exchange_cipher: z.string().nullable(),
+    accepts_dhe_key_exchange: z.enum(["accepted", "rejected", "inconclusive"]),
+    dhe_cipher: z.string().nullable(),
+    dhe_uses_dsa: z.boolean(),
+    dhe_prime_bits: z.number().int().nullable(),
+    dhe_group_status: z
+      .enum(["safe-prime", "weak-bits", "non-safe-prime", "unknown"])
+      .nullable(),
+    dhe_observations: z.array(
+      z.object({
+        cipher: z.string(),
+        uses_dsa: z.boolean(),
+        prime_bits: z.number().int().nullable(),
+        group_status: z.enum(["safe-prime", "weak-bits", "non-safe-prime", "unknown"]),
+      })
+    ),
     cipher_suite: z.string(),
     key_exchange_group: z.string().nullable(),
     key_exchange_hex: z.string().nullable(),
@@ -132,7 +147,7 @@ export const mcpHandler = createMcpHandler(
       {
         title: "Check website post-quantum TLS readiness",
         description:
-          "Run a live wire-level TLS 1.3 handshake offering X25519MLKEM768 and inspect the presented X.509 certificate chain for one public domain. Returns a 0-100 score, A+ to F grade, negotiated key exchange group, minimum TLS version, static RSA fallback check, Chrome and Apple March 15, 2027 ECDSA P-256 CA distrust check, certificate chain details, and prioritized recommendations. Complete results are cached for 5 minutes; private IPs and localhost are rejected.",
+          "Run a live wire-level TLS 1.3 handshake offering X25519MLKEM768 and inspect the presented X.509 certificate chain for one public domain. Returns a 0-100 score, A+ to F grade, negotiated key exchange group, minimum TLS version, static RSA fallback check, Chrome and Apple March 15, 2027 ECDSA P-256 CA distrust check, certificate chain details, and prioritized recommendations. Complete results are cached for 5 minutes. Private IPs and localhost are rejected.",
         inputSchema: checkDomainInputSchema,
         outputSchema: checkDomainOutputSchema,
         annotations: {
@@ -224,6 +239,17 @@ export const mcpHandler = createMcpHandler(
               min_tls_version: report.raw.minTlsVersion,
               accepts_rsa_key_exchange: report.raw.acceptsRsaKeyExchange,
               rsa_key_exchange_cipher: report.raw.rsaKeyExchangeCipher,
+              accepts_dhe_key_exchange: report.raw.acceptsDheKeyExchange,
+              dhe_cipher: report.raw.dheCipher,
+              dhe_uses_dsa: report.raw.dheUsesDsa,
+              dhe_prime_bits: report.raw.dhePrimeBits,
+              dhe_group_status: report.raw.dheGroupStatus,
+              dhe_observations: (report.raw.dheObservations ?? []).map((obs) => ({
+                cipher: obs.cipher,
+                uses_dsa: obs.usesDsa,
+                prime_bits: obs.primeBits,
+                group_status: obs.groupStatus,
+              })),
               cipher_suite: report.raw.cipherSuite,
               key_exchange_group: report.raw.keyExchangeGroup,
               key_exchange_hex: report.raw.keyExchangeHex,

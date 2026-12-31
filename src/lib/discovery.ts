@@ -136,11 +136,11 @@ Responses include \`overallScore\`, \`grade\`, \`verdict\`, \`traffic\`, \`certi
 
 - Checking whether domains your application serves or calls negotiate \`X25519MLKEM768\`.
 - Auditing certificate chains for ECDSA P-256 CAs before Chrome stops trusting and Apple blocks them on March 15, 2027 (and Apple halts P-256 CA subscriber signing on January 15, 2027).
-- Verifying that \`TLSv1.0\` / \`TLSv1.1\` and non-PFS static RSA key exchange are disabled.
+- Verifying that \`TLSv1.0\` / \`TLSv1.1\`, non-PFS static RSA key exchange, and disallowed TLS 1.2 DSA or weak/non-safe-prime Diffie-Hellman (DHE) are disabled.
 
 ## Limits
 
-- Public hostnames on port 443 only; private, loopback, link-local, and raw IP addresses are rejected.
+- Public hostnames on port 443 only. Private, loopback, link-local, and raw IP addresses are rejected.
 - Complete results are cached regionally for 5 minutes.
 - Rate limit: 60 requests per IP per 60 seconds.
 `;

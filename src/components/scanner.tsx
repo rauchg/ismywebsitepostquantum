@@ -168,6 +168,14 @@ const AUTHORITY_LINKS: { phrase: string; url: string }[] = [
     url: "https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62",
   },
   {
+    phrase: "Dec 30, 2026 USG Joint Statement",
+    url: "https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography",
+  },
+  {
+    phrase: "NIST's transition schedule",
+    url: "https://csrc.nist.gov/projects/crypto-transitions",
+  },
+  {
     phrase: "The NSA advisory",
     url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
   },
@@ -828,7 +836,7 @@ export function Scanner({
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
                     Tests live TLS 1.3 handshakes for hybrid post-quantum key exchange (
                     <code className="font-mono text-[12px] text-[#333333]">X25519MLKEM768</code>),
-                    plus TLS 1.0/1.1 fallbacks and static RSA.
+                    plus TLS 1.0/1.1, static RSA, and disallowed TLS 1.2 DHE/DSA.
                   </p>
                 </div>
                 <div>
@@ -860,13 +868,13 @@ export function Scanner({
                   </h3>
                   <p className="mt-1 text-[12px] leading-[1.6] text-[#666666] sm:text-[13px]">
                     Traffic <strong className="font-semibold text-[#666666]">recorded today</strong>{" "}
-                    can be decrypted later without{" "}
-                    <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">ML-KEM</SourceLink>{" "}
-                    (per{" "}
-                    <SourceLink href="https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF">
-                      NSA guidance
-                    </SourceLink>
-                    ).
+                    faces future decryption without{" "}
+                    <SourceLink href="https://www.rfc-editor.org/info/rfc10024/">ML-KEM</SourceLink>
+                    .{" "}
+                    <SourceLink href="https://csrc.nist.gov/projects/crypto-transitions">
+                      NIST deprecates
+                    </SourceLink>{" "}
+                    standalone P-256/Ed25519 now (disallowed after 2027).
                   </p>
                 </div>
                 <div>
@@ -917,6 +925,36 @@ export function Scanner({
               <ul className="mt-2 space-y-0.5 text-[12px] leading-[1.5] text-[#666666] sm:mt-2.5 sm:space-y-1 sm:text-[13px] sm:leading-[1.55]">
                 {(
                   [
+                    {
+                      id: "changelog-2026-12-30",
+                      date: "2026-12-30",
+                      content: (
+                        <>
+                          Updated guidance for the{" "}
+                          <a
+                            href="https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                          >
+                            Dec 30 USG Joint Statement
+                          </a>{" "}
+                          and{" "}
+                          <a
+                            href="https://csrc.nist.gov/projects/crypto-transitions"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                          >
+                            NIST transition timelines
+                          </a>{" "}
+                          (P-256/Ed25519 deprecated now and disallowed after 2027, RSA/P-384
+                          deprecated after 2028 and disallowed after 2032), added full DSA and P-224
+                          X.509 ASN.1 detection, and shipped a live TLS 1.2 DHE/DSA safe-prime
+                          probe.
+                        </>
+                      ),
+                    },
                     {
                       id: "changelog-2026-12-10",
                       date: "2026-12-10",

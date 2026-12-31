@@ -11,6 +11,11 @@ export const SITE_DESCRIPTION =
 
 export const CHANGELOG_ENTRIES = [
   {
+    date: "2026-12-30",
+    summary:
+      "Updated guidance for the Dec 30, 2026 USG Follow-Up Joint Statement and NIST Cryptographic Algorithm Transitions (P-256/Ed25519 deprecated now and disallowed after 2027, RSA/P-384 deprecated after 2028 and disallowed after 2032), added full DSA and P-224 X.509 ASN.1 detection, and shipped a parallel TLS 1.2 DHE/DSA safe-prime probe.",
+  },
+  {
     date: "2026-12-10",
     summary:
       "Added Apple Root Program Policy v2.1 (Section 1.7.1) ECDSA P-256 CA deprecation milestones (immediate ban on signing P-256 subordinate CAs, January 15, 2027 ban on P-256 CA signing of subscriber certificates, and March 15, 2027 block of all P-256 CAs alongside Chrome) plus non-scoring policy-violation checks flagging P-256 sub-CAs or subscriber certificates issued on or after those dates.",
@@ -48,8 +53,8 @@ Use Is my website post-quantum? whenever you need wire-level proof of whether a 
 
 Best-fit jobs for AI agents and engineers:
 - Auditing production domains, APIs, and third-party vendors for \`X25519MLKEM768\` (RFC 10024 / FIPS 203) support.
-- Detecting deprecated \`TLSv1.0\` / \`TLSv1.1\` protocol acceptance or non-forward-secret static RSA key exchange (\`TLS_RSA_WITH_*\`).
-- Identifying certificate chains that rely on an ECDSA P-256 intermediate or root CA ahead of Chrome and Apple's March 15, 2027 distrust deadline (and Apple's January 15, 2027 subscriber signing ban).
+- Detecting deprecated \`TLSv1.0\` / \`TLSv1.1\` protocol acceptance, non-forward-secret static RSA key exchange (\`TLS_RSA_WITH_*\`), and disallowed TLS 1.2 DSA or weak/non-safe-prime Diffie-Hellman (\`TLS_DHE_DSS_*\` / \`TLS_DHE_RSA_*\`).
+- Identifying certificate chains that rely on disallowed DSA keys/signatures, NIST-deprecated \`P-256\`/\`P-224\`/\`Ed25519\` leaf keys, or ECDSA P-256 intermediate/root CAs ahead of Chrome and Apple's March 15, 2027 distrust deadline (and Apple's January 15, 2027 subscriber signing ban).
 - Checking leaf certificate lifetimes against the CA/Browser Forum schedule (200 days in 2026, 100 days in March 2027, 47 days in 2029).
 
 Do not use this tool for private/internal hosts, raw IP addresses, or compliance certification. Every score is an observable network snapshot.
@@ -103,16 +108,16 @@ Note on public WebPKI certificates: standalone post-quantum X.509 roots (ML-DSA)
 
 The probe sends a real raw TLS 1.3 \`ClientHello\` on port 443 containing a genuine \`X25519MLKEM768\` (\`0x11ec\`) key share generated with \`@noble/post-quantum\` alongside an \`X25519\` fallback, advertising \`X25519MLKEM768\`, \`SecP256r1MLKEM768\`, \`SecP384r1MLKEM1024\`, pure \`MLKEM1024\`/\`768\`/\`512\`, \`X25519Kyber768Draft00\`, \`X25519\`, \`P-256\`, \`P-384\`, and \`P-521\`. Both \`ServerHello\` and \`HelloRetryRequest\` are parsed directly from the wire.
 
-In parallel, separate raw probes test whether deprecated \`TLSv1.0\` (\`0x0301\`) or \`TLSv1.1\` (\`0x0302\`) are accepted, whether \`TLSv1.2\` (\`0x0303\`) is supported, and whether non-forward-secret static RSA key exchange (\`TLS_RSA_WITH_*\`) is accepted on \`TLSv1.2\`.
+In parallel, separate raw probes test whether deprecated \`TLSv1.0\` (\`0x0301\`) or \`TLSv1.1\` (\`0x0302\`) are accepted, whether \`TLSv1.2\` (\`0x0303\`) is supported, whether non-forward-secret static RSA key exchange (\`TLS_RSA_WITH_*\`) is accepted on \`TLSv1.2\`, and whether \`TLSv1.2\` accepts \`TLS_DHE_DSS_*\` (DSA) or \`TLS_DHE_RSA_*\` (inspecting \`ServerKeyExchange\` DH prime bit length and safe-prime status).
 
 ### Key Exchange (45 points)
 
 | Negotiated Group | Wire ID | Points | Rationale |
 | --- | --- | ---: | --- |
-| X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM1024/768/512 | 0x11ec, 0x11eb, 0x11ed, 0x0200-0x0202 | 45 | Standardized NIST ML-KEM hybrid (RFC 10024) or pure ML-KEM protecting recorded traffic |
-| X25519Kyber768Draft00 | 0x6399 | 30 | Pre-standard Kyber draft; should upgrade to standardized ML-KEM |
-| secp384r1 (P-384), secp521r1 (P-521) | 0x0018, 0x0019 | 18 | Larger classical curves accepted by NSA interim guidance (CNSA 1.0), not yet PQ |
-| X25519, secp256r1 (P-256), or other classical | 0x001d, 0x0017 | 0 | Classical 256-bit ECC excluded from the NSA approved interim list |
+| X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM1024/768/512 | 0x11ec, 0x11eb, 0x11ed, 0x0200-0x0202 | 45 | Standardized NIST ML-KEM hybrid (RFC 10024) or pure ML-KEM. NIST's Dec 30, 2026 schedule explicitly continues to allow 256-bit curves inside ML-KEM hybrids |
+| X25519Kyber768Draft00 | 0x6399 | 30 | Pre-standard Kyber draft, should upgrade to standardized ML-KEM |
+| secp384r1 (P-384), secp521r1 (P-521) | 0x0018, 0x0019 | 18 | Larger classical curves (NIST acceptable through 2028, deprecated after Dec 31, 2028, disallowed after Dec 31, 2032), not yet PQ |
+| X25519, secp256r1 (P-256), or other classical | 0x001d, 0x0017 | 0 | Standalone <384-bit ECC deprecated now and disallowed after Dec 31, 2027 per the Dec 30, 2026 USG Joint Statement and NIST transition schedule |
 
 ### Protocol, Minimum Version, and Forward Secrecy (15 points)
 
@@ -136,9 +141,9 @@ On December 3, 2026, Chrome announced it will stop trusting Certification Author
 | Full post-quantum chain (ML-DSA / SLH-DSA) | 28 | Standardized NIST post-quantum signatures across leaf and intermediates |
 | Strong classical interim (P-384, P-521, RSA-3072+) | 24 | Aligns with NSA interim PKI guidance while browsers prepare Merkle Tree Certificates |
 | Classical RSA-2048 | 18 | Most common practical stopgap on the public web today |
-| Non-CNSA ECC / EdDSA leaf under non-P-256 CA (P-256 leaf, Ed25519, Ed448) | 2 | Excluded from the NSA approved interim list; Chrome and Apple encourage moving server leaf keys off P-256 |
-| Chains to an ECDSA P-256 CA (intermediate or terminating root) | 0 | Chrome stops trusting and Apple blocks P-256 CA keys on March 15, 2027 (Apple bans P-256 CA subscriber signing Jan 15, 2027); forfeits lifetime bonus (0/40 total), and flags post-cutoff Apple issuance violations (sub-CA >= 2026-12-10 or leaf >= 2027-01-15) |
-| Weak (RSA < 2048, SHA-1/MD5), expired, or untrusted chain | 0-4 | Fails baseline trust or uses deprecated cryptography (0 if expired/untrusted, no lifetime bonus) |
+| Non-CNSA ECC / EdDSA leaf under non-P-256 CA (P-256, P-224, Ed25519, Ed448) | 2 | Under NIST's Dec 30, 2026 schedule, <384-bit curves (P-256, P-224, Ed25519) are deprecated now and disallowed after Dec 31, 2027 (Ed448 remains NIST-acceptable through 2028 but is excluded from CNSA 1.0) |
+| Chains to an ECDSA P-256 CA (intermediate or terminating root) | 0 | Chrome stops trusting and Apple blocks P-256 CA keys on March 15, 2027 (Apple bans P-256 CA subscriber signing Jan 15, 2027). Forfeits lifetime bonus (0/40 total) and flags post-cutoff Apple issuance violations (sub-CA >= 2026-12-10 or leaf >= 2027-01-15) |
+| Weak or disallowed (DSA keys/signatures, RSA < 2048, SHA-1/MD5), expired, or untrusted chain | 0-4 | Fails baseline trust or uses NIST-disallowed cryptography (DSA is flagged for immediate mitigation in the Dec 30, 2026 USG Joint Statement, while pairing-based crypto from that statement is outside WebPKI/HTTPS) |
 
 ### Certificate Lifetime: Rotation Agility Proxy (12 points)
 
@@ -163,7 +168,7 @@ Certificate lifetime is a proxy for automated issuance and rotation readiness. T
 ## Limitations
 
 - Probes only publicly routable domains on TCP port 443. Private, loopback, link-local, NAT64, and reserved IPs are rejected.
-- Reflects the TLS configuration observed from the probing region at scan time; regional Anycast edges or CDN rollouts can vary.
+- Reflects the TLS configuration observed from the probing region at scan time. Regional Anycast edges or CDN rollouts can vary.
 - Informational diagnostic only, not a formal security audit or compliance certification.
 `;
 
@@ -273,9 +278,9 @@ Is my website post-quantum? is an open-source, MIT-licensed network diagnostic t
 
 ## Why this exists
 
-Encrypted web traffic captured today can be stored and decrypted later if classical 256-bit elliptic curve key exchange is broken by future cryptanalytically relevant quantum computers (often called harvest-now, decrypt-later). Modern browsers and CDNs already support hybrid post-quantum TLS 1.3 key exchange (\`X25519MLKEM768\`, standardized in NIST FIPS 203 and IETF RFC 10024), while certificate authorities and browsers are transitioning away from ECDSA P-256 CA keys ahead of Chrome and Apple's March 15, 2027 distrust deadline (and Apple's January 15, 2027 subscriber signing ban) and shortening certificate lifetimes toward automated rotation.
+Encrypted web traffic captured today can be stored and decrypted later if classical 256-bit elliptic curve key exchange is broken by future cryptanalytically relevant quantum computers (often called harvest-now, decrypt-later). Modern browsers and CDNs already support hybrid post-quantum TLS 1.3 key exchange (\`X25519MLKEM768\`, standardized in NIST FIPS 203 and IETF RFC 10024), while Chrome and Apple end trust in ECDSA P-256 CA keys on March 15, 2027 (with Apple banning P-256 CA subscriber signing on January 15, 2027), the December 30, 2026 USG Joint Statement and NIST transition schedule immediately disallow DSA and non-safe-prime Diffie-Hellman while deprecating standalone curves below 384 bits (disallowed after December 31, 2027), and the CA/Browser Forum shortens leaf lifetimes toward automated rotation.
 
-This tool strips away guesswork by executing a real wire-level TLS 1.3 \`ClientHello\` with genuine ML-KEM-768 + X25519 key material, parsing the server's \`ServerHello\` or \`HelloRetryRequest\`, testing legacy TLS version fallbacks and static RSA acceptance in parallel, and inspecting every certificate in the presented X.509 DER chain.
+This tool strips away guesswork by executing a real wire-level TLS 1.3 \`ClientHello\` with genuine ML-KEM-768 + X25519 key material, parsing the server's \`ServerHello\` or \`HelloRetryRequest\`, testing legacy TLS version fallbacks, static RSA acceptance, and TLS 1.2 finite-field DHE/DSA (including safe-prime validation) in parallel, and inspecting every certificate in the presented X.509 DER chain.
 
 ## Open source and vendor neutrality
 
@@ -348,6 +353,7 @@ export function formatReportMarkdown(report: SiteScoreReport, cached: boolean): 
     `- Negotiated Key Exchange: ${report.raw.keyExchangeGroup ?? "unknown"}${report.raw.keyExchangeHex ? ` (${report.raw.keyExchangeHex})` : ""}`,
     `- TLS Version: ${report.raw.tlsVersion} (minimum observed: ${report.raw.minTlsVersion})`,
     `- Static RSA Key Exchange on TLS 1.2: ${report.raw.acceptsRsaKeyExchange}`,
+    `- TLS 1.2 DHE / DSA: ${report.raw.acceptsDheKeyExchange}${report.raw.acceptsDheKeyExchange === "accepted" && report.raw.dheObservations?.length ? ` (${report.raw.dheObservations.map((o) => `${o.cipher}: ${o.primeBits ? `${o.primeBits}-bit ` : ""}${o.groupStatus}`).join(", ")})` : ""}`,
     `- Cipher Suite: ${report.raw.cipherSuite}`,
     `- Resolved IP: ${report.resolvedIp}`,
     `- Provider: ${report.provider ? report.provider.name : "Not detected"}`,

@@ -77,15 +77,21 @@ export function decodeOid(buf: Buffer, node: DerNode): string {
 const SIG_OID_NAMES: Record<string, string> = {
   "1.2.840.113549.1.1.4": "MD5 with RSA",
   "1.2.840.113549.1.1.5": "SHA-1 with RSA",
+  "1.2.840.113549.1.1.14": "SHA-224 with RSA",
   "1.2.840.113549.1.1.11": "SHA-256 with RSA",
   "1.2.840.113549.1.1.12": "SHA-384 with RSA",
   "1.2.840.113549.1.1.13": "SHA-512 with RSA",
   "1.2.840.113549.1.1.10": "RSA-PSS",
   "1.2.840.10045.4.1": "ECDSA with SHA-1",
+  "1.2.840.10045.4.3.1": "ECDSA with SHA-224",
   "1.2.840.10045.4.3.2": "ECDSA with SHA-256",
   "1.2.840.10045.4.3.3": "ECDSA with SHA-384",
   "1.2.840.10045.4.3.4": "ECDSA with SHA-512",
   "1.2.840.10040.4.3": "DSA with SHA-1",
+  "2.16.840.1.101.3.4.3.1": "DSA with SHA-224",
+  "2.16.840.1.101.3.4.3.2": "DSA with SHA-256",
+  "2.16.840.1.101.3.4.3.3": "DSA with SHA-384",
+  "2.16.840.1.101.3.4.3.4": "DSA with SHA-512",
   "1.3.101.112": "Ed25519",
   "1.3.101.113": "Ed448",
   // NIST Post-Quantum Signature OIDs (FIPS 204 / FIPS 205 + HashML-DSA)
@@ -114,9 +120,15 @@ const WEAK_SIG_OIDS = new Set([
   "1.2.840.113549.1.1.5", // SHA-1 with RSA
   "1.2.840.10045.4.1", // ECDSA with SHA-1
   "1.2.840.10040.4.3", // DSA with SHA-1
+  // All DSA signing is disallowed by NIST (Dec 30, 2026) and flagged for immediate mitigation
+  "2.16.840.1.101.3.4.3.1", // DSA with SHA-224
+  "2.16.840.1.101.3.4.3.2", // DSA with SHA-256
+  "2.16.840.1.101.3.4.3.3", // DSA with SHA-384
+  "2.16.840.1.101.3.4.3.4", // DSA with SHA-512
 ]);
 
 const CURVE_OID_NAMES: Record<string, { name: string; bits: number }> = {
+  "1.3.132.0.33": { name: "P-224", bits: 224 },
   "1.2.840.10045.3.1.7": { name: "P-256", bits: 256 },
   "1.3.132.0.34": { name: "P-384", bits: 384 },
   "1.3.132.0.35": { name: "P-521", bits: 521 },
@@ -149,7 +161,7 @@ export interface ParsedCertCrypto {
   signatureAlgorithm: string;
   isSignaturePostQuantum: boolean;
   isSignatureWeak: boolean;
-  publicKeyType: "RSA" | "ECDSA" | "Ed25519" | "Ed448" | "ML-DSA" | "SLH-DSA" | "Unknown";
+  publicKeyType: "RSA" | "ECDSA" | "DSA" | "Ed25519" | "Ed448" | "ML-DSA" | "SLH-DSA" | "Unknown";
   publicKeyLabel: string;
   publicKeyBits: number | null;
   curve: string | null;
@@ -230,6 +242,37 @@ export function parseX509Crypto(der: Buffer): ParsedCertCrypto {
         curve = curveOid || null;
         publicKeyLabel = curve ? `ECDSA (${curve})` : "ECDSA";
       }
+    } else if (keyAlgOid === "1.2.840.10040.4.1") {
+      publicKeyType = "DSA";
+      const dssParams = algChildren[1];
+      if (dssParams && dssParams.tag === 0x30) {
+        try {
+          const dssChildren = readDerChildren(der, dssParams);
+          const primeP = dssChildren[0];
+          if (primeP && primeP.tag === 0x02) {
+            let start = primeP.contentStart;
+            let len = primeP.length;
+            while (len > 0 && der[start] === 0x00) {
+              start++;
+              len--;
+            }
+            if (len > 0) {
+              const firstByte = der[start];
+              const leadingZeroBits = Math.clz32(firstByte) - 24;
+              publicKeyBits = len * 8 - leadingZeroBits;
+              for (const std of [1024, 2048, 3072, 4096]) {
+                if (Math.abs(publicKeyBits - std) <= 2) {
+                  publicKeyBits = std;
+                  break;
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      publicKeyLabel = publicKeyBits ? `DSA-${publicKeyBits}` : "DSA";
     } else if (keyAlgOid === "1.3.101.112") {
       publicKeyType = "Ed25519";
       curve = "Ed25519";

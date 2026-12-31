@@ -14,7 +14,7 @@ export function DocShell({ title, subtitle, children }: DocShellProps) {
       <nav aria-label="Primary" className="flex flex-wrap items-center justify-between gap-4 border-b border-[#eaeaea] pb-4 text-[13px]">
         <Link
           href="/"
-          className="font-semibold tracking-[-0.02em] text-[#171717] transition hover:text-[#444444]"
+          className="text-[16px] font-semibold tracking-[-0.025em] text-[#171717] transition hover:text-[#444444] sm:text-[17px]"
         >
           Is my website post-quantum?
         </Link>
