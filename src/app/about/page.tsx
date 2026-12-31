@@ -33,12 +33,15 @@ export default function AboutPage() {
           classical X25519 or ML-KEM-768 remains secure.
         </p>
         <p className="mt-3 text-[#666666]">
-          At the same time, web PKI is undergoing two major shifts: Chrome and Apple stop trusting
-          ECDSA P-256 Certification Authority keys on March 15, 2027 (with Apple banning P-256 CA
-          subordinate issuance on December 10, 2026 and subscriber signing on January 15, 2027), and
-          the CA/Browser Forum maximum leaf certificate lifetime is dropping from 200 days in 2026
-          to 100 days in March 2027 and 47 days in 2029 as browsers prepare for Merkle Tree
-          Certificates.
+          At the same time, web PKI and federal cryptographic timelines have sharply accelerated:
+          Chrome and Apple stop trusting ECDSA P-256 Certification Authority keys on March 15, 2027
+          (with Apple banning P-256 CA subordinate issuance on December 10, 2026 and subscriber
+          signing on January 15, 2027), the December 30, 2026 USG Joint Statement and NIST
+          transition schedule immediately disallow DSA and non-safe-prime Diffie-Hellman while
+          deprecating standalone curves below 384 bits (disallowed after December 31, 2027) and
+          accelerating general quantum-vulnerable disallowance to after December 31, 2032, and the
+          CA/Browser Forum maximum leaf certificate lifetime drops from 200 days in 2026 to 100
+          days in March 2027 and 47 days in 2029 ahead of Merkle Tree Certificates.
         </p>
       </section>
 
@@ -53,8 +56,9 @@ export default function AboutPage() {
           <code className="font-mono text-[13px]">@noble/post-quantum</code>, parses the raw{" "}
           <code className="font-mono text-[13px]">ServerHello</code> or{" "}
           <code className="font-mono text-[13px]">HelloRetryRequest</code>, tests deprecated TLS
-          1.0/1.1 acceptance and static RSA key exchange in parallel, and decodes the full presented
-          X.509 DER certificate chain with a dedicated ASN.1 parser.
+          1.0/1.1 acceptance, static RSA key exchange, and TLS 1.2 finite-field DHE/DSA
+          (verifying whether DH primes are 2048+ bits and safe primes) in parallel, and decodes the
+          full presented X.509 DER certificate chain with a dedicated ASN.1 parser.
         </p>
       </section>
 

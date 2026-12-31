@@ -1,4 +1,10 @@
-import type { CertChainItem, FullTlsProbeResult, TriState } from "./tls-probe";
+import type {
+  CertChainItem,
+  DhGroupStatus,
+  DheSuiteObservation,
+  FullTlsProbeResult,
+  TriState,
+} from "./tls-probe";
 import type { ProviderInfo } from "@/components/provider-logo";
 
 export type PillarStatus = "post-quantum" | "interim" | "classical" | "weak";
@@ -74,6 +80,12 @@ export interface SiteScoreReport {
     minTlsVersion: "TLSv1.0" | "TLSv1.1" | "TLSv1.2" | "TLSv1.3" | "inconclusive";
     acceptsRsaKeyExchange: TriState;
     rsaKeyExchangeCipher: string | null;
+    acceptsDheKeyExchange: TriState;
+    dheCipher: string | null;
+    dheUsesDsa: boolean;
+    dhePrimeBits: number | null;
+    dheGroupStatus: DhGroupStatus | null;
+    dheObservations: DheSuiteObservation[];
     cipherSuite: string;
     keyExchangeGroup: string | null;
     keyExchangeHex: string | null;
@@ -101,14 +113,16 @@ function classifyCertKey(cert: CertChainItem): CertTier {
   const { publicKeyType, publicKeyBits, curve, isKeyPostQuantum, isSignatureWeak } = cert.crypto;
 
   if (isSignatureWeak) return "weak";
+  if (publicKeyType === "DSA") return "weak";
   if (isKeyPostQuantum) return "post-quantum";
 
-  // CNSA 1.0 / NSA Dec 2026 interim list accepts P-384, P-521, and RSA-3072+.
-  // Elliptic curves other than P-384/P-521 (P-256, secp256k1) and EdDSA (Ed25519, Ed448)
-  // are excluded from that approved interim set.
+  // CNSA 1.0 / NSA interim list accepts P-384, P-521, and RSA-3072+.
+  // Under NIST's Dec 30, 2026 transition schedule, <384-bit curves (P-224, P-256, Ed25519)
+  // are deprecated now and disallowed after Dec 31, 2027. Ed448 remains NIST-acceptable
+  // through 2028 but is excluded from CNSA 1.0.
   if (publicKeyType === "ECDSA") {
     if (curve === "P-384" || curve === "P-521") return "interim";
-    if (curve === "P-256" || curve === "secp256k1") return "non-cnsa-ecc";
+    if (curve === "P-256" || curve === "P-224" || curve === "secp256k1") return "non-cnsa-ecc";
   }
   if (publicKeyType === "Ed25519" || publicKeyType === "Ed448") {
     return "non-cnsa-ecc";
@@ -125,6 +139,20 @@ function classifyCertKey(cert: CertChainItem): CertTier {
 
 function isEcP256(cert: CertChainItem): boolean {
   return cert.crypto.publicKeyType === "ECDSA" && cert.crypto.curve === "P-256";
+}
+
+function isNistDeprecatedSmallCurve(cert: CertChainItem): boolean {
+  if (cert.crypto.publicKeyType === "Ed25519") return true;
+  return (
+    cert.crypto.publicKeyType === "ECDSA" &&
+    (cert.crypto.curve === "P-256" || cert.crypto.curve === "P-224")
+  );
+}
+
+function isDsaCert(cert: CertChainItem): boolean {
+  return (
+    cert.crypto.publicKeyType === "DSA" || cert.crypto.signatureAlgorithm.startsWith("DSA")
+  );
 }
 
 function weakestTier(tiers: CertTier[]): CertTier {
@@ -187,7 +215,10 @@ export function scoreProbeResult(
       group.category === "pq-pure"
         ? `${group.name} post-quantum key exchange`
         : `${group.name} hybrid key exchange`;
-    trafficSummary = `Browsers that support ${group.name} (current Chrome, Edge, Firefox, and Safari) get post-quantum key exchange here, which protects recorded traffic from known future decryption. Older clients still use classical key exchange.`;
+    trafficSummary =
+      group.category === "pq-hybrid"
+        ? `Browsers that support ${group.name} (current Chrome, Edge, Firefox, and Safari) get post-quantum hybrid key exchange here, protecting recorded traffic from future decryption. NIST's transition schedule explicitly continues to allow ML-KEM hybrids even when paired with a 256-bit classical curve.`
+        : `Browsers that support ${group.name} get standardized post-quantum key exchange here, protecting recorded traffic from future decryption.`;
   } else if (group?.category === "pq-legacy-draft") {
     kxScore = 30;
     trafficStatus = "interim";
@@ -200,13 +231,13 @@ export function scoreProbeResult(
     trafficStatus = "interim";
     trafficLabel = "Classical interim";
     trafficHeadline = `Classical ${group.name} key exchange`;
-    trafficSummary = `Uses classical ${group.name} key exchange with no ML-KEM, so traffic recorded today could be decrypted later. Enabling X25519MLKEM768 is the highest-impact fix, and it is usually a setting at your CDN, load balancer, or TLS library.`;
+    trafficSummary = `Uses classical ${group.name} key exchange with no ML-KEM, so traffic recorded today could be decrypted later. Under NIST's transition schedule, P-384 and P-521 remain acceptable through 2028 (deprecated after Dec 31, 2028), but enabling X25519MLKEM768 now is the highest-impact fix.`;
   } else if (group?.category === "classical-256-ecc") {
     kxScore = 0;
     trafficStatus = "classical";
     trafficLabel = "Classical 256-bit ECC";
     trafficHeadline = `Classical ${group.name} key exchange`;
-    trafficSummary = `Uses classical ${group.name} key exchange with no ML-KEM, so traffic recorded today could be decrypted later. Enabling X25519MLKEM768 is the highest-impact fix, and it is usually a setting at your CDN, load balancer, or TLS library.`;
+    trafficSummary = `Uses standalone classical ${group.name} key exchange with no ML-KEM. Under the Dec 30, 2026 USG Joint Statement and NIST's transition schedule, standalone 256-bit elliptic-curve key exchange is deprecated now and disallowed after December 31, 2027. Enable X25519MLKEM768 at your CDN, load balancer, or TLS library.`;
   } else if (kx.forwardSecrecy) {
     kxScore = 0;
     trafficStatus = "classical";
@@ -291,6 +322,68 @@ export function scoreProbeResult(
             ? "pass"
             : "info",
     },
+    {
+      label: "TLS 1.2 DHE / DSA",
+      value: (() => {
+        if (probe.acceptsDheKeyExchange === "rejected") return "Disabled";
+        if (probe.acceptsDheKeyExchange === "inconclusive") return "Inconclusive";
+        const obs: DheSuiteObservation[] =
+          probe.dheObservations && probe.dheObservations.length > 0
+            ? probe.dheObservations
+            : [
+                {
+                  cipher: probe.dheCipher || "TLS_DHE_*",
+                  usesDsa: probe.dheUsesDsa,
+                  primeBits: probe.dhePrimeBits,
+                  groupStatus: probe.dheGroupStatus ?? "unknown",
+                },
+              ];
+        const parts = obs.map((o) => {
+          const family = o.usesDsa ? "DSA" : "DHE-RSA";
+          if (o.groupStatus === "weak-bits") {
+            return `${family} (${o.primeBits}-bit DH, disallowed)`;
+          }
+          if (o.groupStatus === "non-safe-prime") {
+            return `${family} (${o.primeBits}-bit non-safe-prime DH, disallowed)`;
+          }
+          if (o.usesDsa) {
+            return `DSA (${o.primeBits ? `${o.primeBits}-bit DH` : "DHE-DSS"}, disallowed)`;
+          }
+          if (o.groupStatus === "safe-prime") {
+            return `${o.primeBits}-bit safe-prime DH`;
+          }
+          return `${o.primeBits ? `${o.primeBits}-bit ` : ""}DHE`;
+        });
+        return `Accepted: ${parts.join(", ")}`;
+      })(),
+      status: (() => {
+        if (probe.acceptsDheKeyExchange === "rejected") return "pass" as const;
+        if (probe.acceptsDheKeyExchange === "inconclusive") return "info" as const;
+        const obs: DheSuiteObservation[] =
+          probe.dheObservations && probe.dheObservations.length > 0
+            ? probe.dheObservations
+            : [
+                {
+                  cipher: probe.dheCipher || "TLS_DHE_*",
+                  usesDsa: probe.dheUsesDsa,
+                  primeBits: probe.dhePrimeBits,
+                  groupStatus: probe.dheGroupStatus ?? "unknown",
+                },
+              ];
+        if (
+          obs.some(
+            (o) =>
+              o.usesDsa || o.groupStatus === "weak-bits" || o.groupStatus === "non-safe-prime"
+          )
+        ) {
+          return "fail" as const;
+        }
+        if (obs.every((o) => o.groupStatus === "safe-prime")) {
+          return "info" as const;
+        }
+        return "warn" as const;
+      })(),
+    },
   ];
 
   // --- PILLAR 2: CERTIFICATES / AUTHENTICATION (40 pts) ---
@@ -328,6 +421,7 @@ export function scoreProbeResult(
       nonRootCerts.every((c) => c.crypto.isKeyPostQuantum && c.crypto.isSignaturePostQuantum);
 
     const anyWeak = chainTier === "weak" || leaf.isExpired || !certs.authorized;
+    const anyDsaInChain = nonRootCerts.some(isDsaCert);
     const hasP256Ca = p256Ca !== null;
 
     if (anyWeak) {
@@ -338,13 +432,17 @@ export function scoreProbeResult(
         ? "Untrusted chain"
         : leaf.isExpired
           ? "Expired"
-          : "Weak cryptography";
+          : anyDsaInChain
+            ? "Disallowed DSA"
+            : "Weak cryptography";
       certHeadline = `${leaf.crypto.publicKeyLabel} (${certLabel})`;
       certSummary = !certs.authorized
         ? `Certificate chain failed validation (${certs.authorizationError || "untrusted"}).`
         : leaf.isExpired
           ? "The server certificate is expired."
-          : "Certificate chain uses weak or deprecated cryptographic parameters (such as RSA < 2048 or SHA-1).";
+          : anyDsaInChain
+            ? "Certificate chain uses DSA, which NIST's transition schedule disallows and the Dec 30, 2026 USG Joint Statement flags for immediate mitigation. Replace it immediately with a P-384 or RSA-3072+ certificate."
+            : "Certificate chain uses weak or deprecated cryptographic parameters (such as RSA < 2048 or SHA-1).";
     } else if (hasP256Ca) {
       certKeyScore = 0;
       certHygieneScore = 0;
@@ -380,7 +478,7 @@ export function scoreProbeResult(
             ? `${leaf.crypto.publicKeyLabel} leaf under ${weakLinkIntermediate?.crypto.publicKeyLabel ?? "classical"} CA`
             : `${leaf.crypto.publicKeyLabel} certificate chain`;
         certSummary =
-          "Uses P-384, P-521, or RSA-3072+ across the leaf and intermediate chain, aligning with NSA interim guidance while public WebPKI transitions to Merkle Tree Certificates.";
+          "Uses P-384, P-521, or RSA-3072+ across the leaf and intermediate chain, aligning with NSA interim guidance and NIST's transition schedule (acceptable through 2028, deprecated after Dec 31, 2028) while public WebPKI prepares Merkle Tree Certificates.";
       } else if (chainTier === "rsa-2048") {
         certKeyScore = 18;
         certStatus = "interim";
@@ -390,9 +488,9 @@ export function scoreProbeResult(
           ? `${leaf.crypto.publicKeyLabel} leaf under RSA-2048 intermediate`
           : "RSA-2048 leaf certificate";
         certSummary =
-          "RSA-2048 is the most common certificate type today. NSA guidance prefers RSA-3072 or P-384, and allows 2048-bit only for legacy roots.";
+          "RSA-2048 remains acceptable through 2028 under NIST's transition schedule (deprecated after Dec 31, 2028, disallowed after Dec 31, 2032). NSA guidance prefers RSA-3072 or P-384 and allows 2048-bit only for legacy roots.";
       } else {
-        // non-cnsa-ecc without a P-256 CA: e.g. P-256 leaf under a non-P-256 CA, or Ed25519/Ed448/secp256k1
+        // non-cnsa-ecc without a P-256 CA: e.g. P-256/P-224/Ed25519 (NIST-deprecated now) or Ed448/secp256k1
         certKeyScore = 2;
         certStatus = "classical";
         certLabel = weakLinkIntermediate
@@ -404,8 +502,12 @@ export function scoreProbeResult(
         certSummary = weakLinkIntermediate
           ? `Although the leaf uses ${leaf.crypto.publicKeyLabel}, its intermediate (${weakLinkIntermediate.subject}) uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Authentication is only as strong as the weakest key in the chain.`
           : isEcP256(leaf)
-            ? "This server certificate uses an ECDSA P-256 leaf key under a non-P-256 CA. While Chrome's March 15, 2027 distrust deadline and Apple's P-256 CA block specifically target P-256 CAs, Chrome, Apple, and the NSA advisory all encourage migrating server leaf keys off P-256 to P-384 or RSA-3072+."
-            : "The NSA advisory asks organizations to replace elliptic curves other than P-384 and P-521 (and EdDSA), and independent analysis suggests 256-bit curves are the main concern. If your CA supports it, issue P-384 or RSA-3072 certificates.";
+            ? "This server certificate uses an ECDSA P-256 leaf key under a non-P-256 CA. While Chrome's March 15, 2027 distrust deadline and Apple's P-256 CA block specifically target P-256 CAs, the Dec 30, 2026 USG Joint Statement and NIST's transition schedule now deprecate ECDSA P-256 (disallowed after December 31, 2027). Migrate server leaf keys to P-384 or RSA-3072+."
+            : isNistDeprecatedSmallCurve(leaf)
+              ? `This server certificate uses ${leaf.crypto.publicKeyLabel}. Under the Dec 30, 2026 USG Joint Statement and NIST's transition schedule, elliptic curves smaller than 384 bits (including P-256, P-224, and Ed25519) are deprecated now and disallowed after December 31, 2027. Reissue with P-384 or RSA-3072+.`
+              : leaf.crypto.publicKeyType === "Ed448"
+                ? "Ed448 remains acceptable through 2028 under NIST's transition schedule, but is excluded from NSA CNSA 1.0 interim guidance (which specifies P-384 or RSA-3072+)."
+                : "The NSA advisory and Dec 30, 2026 USG Joint Statement ask organizations to replace prime-field elliptic curves other than P-384 and P-521. Issue P-384 or RSA-3072+ certificates.";
       }
 
       // CA/Browser Forum maximum lifetime is 200 days in 2026 (100d in March 2027, 47d in 2029).
@@ -636,6 +738,48 @@ export function scoreProbeResult(
     });
   }
 
+  if (probe.acceptsDheKeyExchange === "accepted") {
+    const dheObs: DheSuiteObservation[] =
+      probe.dheObservations && probe.dheObservations.length > 0
+        ? probe.dheObservations
+        : [
+            {
+              cipher: probe.dheCipher || "TLS_DHE_*",
+              usesDsa: probe.dheUsesDsa,
+              primeBits: probe.dhePrimeBits,
+              groupStatus: probe.dheGroupStatus ?? "unknown",
+            },
+          ];
+
+    for (const obs of dheObs) {
+      if (obs.usesDsa) {
+        const ownBadDh =
+          obs.groupStatus === "weak-bits"
+            ? ` That negotiation also served a weak ${obs.primeBits}-bit DH prime (< 2048 bits), which NIST disallows.`
+            : obs.groupStatus === "non-safe-prime"
+              ? ` That negotiation also served a ${obs.primeBits}-bit non-safe-prime DH group (such as FIPS 186-type subgroup parameters), which NIST disallows.`
+              : "";
+        recommendations.push({
+          priority: "now",
+          title: "Disable disallowed TLS 1.2 DSA (DHE-DSS) cipher suites",
+          detail: `This server accepted ${obs.cipher} on TLS 1.2. DSA is disallowed under NIST's transition schedule and flagged for immediate mitigation in the Dec 30, 2026 USG Joint Statement.${ownBadDh} Disable all DHE-DSS cipher suites immediately.`,
+        });
+      } else if (obs.groupStatus === "weak-bits") {
+        recommendations.push({
+          priority: "now",
+          title: `Disable weak ${obs.primeBits}-bit TLS 1.2 Diffie-Hellman (DHE-RSA)`,
+          detail: `This server accepted ${obs.cipher} with a ${obs.primeBits}-bit finite-field Diffie-Hellman prime (< 2048 bits). NIST's transition schedule disallows sub-2048-bit DH, and the Dec 30, 2026 USG Joint Statement flags deprecated DH groups for immediate mitigation. Disable TLS 1.2 DHE-RSA or switch to ECDHE / TLS 1.3 ML-KEM.`,
+        });
+      } else if (obs.groupStatus === "non-safe-prime") {
+        recommendations.push({
+          priority: "now",
+          title: `Disable non-safe-prime TLS 1.2 Diffie-Hellman (${obs.primeBits}-bit DHE-RSA)`,
+          detail: `This server accepted ${obs.cipher} with a ${obs.primeBits}-bit non-safe-prime Diffie-Hellman group (where (p-1)/2 is composite, such as FIPS 186-type subgroup parameters). NIST's transition schedule disallows non-safe-prime FFDH and the Dec 30, 2026 USG Joint Statement flags deprecated DH groups for immediate mitigation. Disable TLS 1.2 DHE-RSA or use RFC 7919 safe-prime groups.`,
+        });
+      }
+    }
+  }
+
   if (certs.available && leaf) {
     if (!certs.authorized) {
       recommendations.push({
@@ -650,11 +794,15 @@ export function scoreProbeResult(
         detail: "The server leaf certificate is expired and will be rejected by browsers.",
       });
     } else if (effectiveChainTier === "weak") {
+      const hasDsa = [leaf, ...intermediates].some(isDsaCert);
       recommendations.push({
         priority: "now",
-        title: "Replace weak certificate cryptography",
-        detail:
-          "A certificate in the chain uses weak parameters (such as RSA < 2048 or SHA-1). Reissue with P-384 or RSA-3072+.",
+        title: hasDsa
+          ? "Replace disallowed DSA certificate immediately"
+          : "Replace weak certificate cryptography",
+        detail: hasDsa
+          ? "A certificate in the chain uses DSA, which is disallowed under NIST's transition schedule and flagged for immediate mitigation in the Dec 30, 2026 USG Joint Statement. Reissue immediately with P-384 or RSA-3072+."
+          : "A certificate in the chain uses weak parameters (such as RSA < 2048 or SHA-1). Reissue with P-384 or RSA-3072+.",
       });
     } else if (chromeP256CaDeprecation) {
       const leafAlsoP256 = isEcP256(leaf);
@@ -672,10 +820,16 @@ export function scoreProbeResult(
     } else if (effectiveChainTier === "non-cnsa-ecc") {
       recommendations.push({
         priority: "next",
-        title: "Move server certificate key off P-256 to P-384 or RSA-3072",
+        title: isEcP256(leaf)
+          ? "Move server certificate key off P-256 to P-384 or RSA-3072"
+          : `Move server certificate key off ${leaf.crypto.publicKeyLabel} to P-384 or RSA-3072`,
         detail: weakLinkIntermediate
           ? `Your leaf is ${leaf.crypto.publicKeyLabel}, but intermediate "${weakLinkIntermediate.subject}" uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Choose a CA chain whose intermediate is also P-384 or RSA-3072+, and keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).`
-          : "While Chrome's March 15, 2027 distrust deadline and Apple's P-256 CA block specifically target P-256 CAs, Chrome, Apple, and the NSA advisory all encourage migrating server leaf keys off P-256 to P-384 or RSA-3072+. Keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).",
+          : isEcP256(leaf)
+            ? "While Chrome's March 15, 2027 distrust deadline and Apple's P-256 CA block specifically target P-256 CAs, the Dec 30, 2026 USG Joint Statement and NIST's transition schedule now deprecate ECDSA P-256 (disallowed after December 31, 2027). Migrate server leaf keys to P-384 or RSA-3072+, and keep issuance automated for Merkle Tree Certificates (Chrome targets 2027)."
+            : isNistDeprecatedSmallCurve(leaf)
+              ? `Under the Dec 30, 2026 USG Joint Statement and NIST's transition schedule, ${leaf.crypto.publicKeyLabel} is deprecated now and disallowed after December 31, 2027. Reissue with P-384 or RSA-3072+, and keep issuance automated for Merkle Tree Certificates.`
+              : "Switch to P-384 or RSA-3072+ to align with NSA CNSA 1.0 interim guidance, and keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).",
       });
     } else if (effectiveChainTier === "rsa-2048") {
       recommendations.push({
@@ -751,6 +905,12 @@ export function scoreProbeResult(
       minTlsVersion: probe.minTlsVersion,
       acceptsRsaKeyExchange: probe.acceptsRsaKeyExchange,
       rsaKeyExchangeCipher: probe.rsaKeyExchangeCipher,
+      acceptsDheKeyExchange: probe.acceptsDheKeyExchange,
+      dheCipher: probe.dheCipher,
+      dheUsesDsa: probe.dheUsesDsa,
+      dhePrimeBits: probe.dhePrimeBits,
+      dheGroupStatus: probe.dheGroupStatus,
+      dheObservations: probe.dheObservations ?? [],
       cipherSuite: kx.cipherSuite,
       keyExchangeGroup: group?.name ?? null,
       keyExchangeHex: group?.hex ?? null,

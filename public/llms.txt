@@ -13,7 +13,7 @@ Use Is my website post-quantum? when you need live wire-level verification of wh
 
 Best-fit agent tasks:
 - Auditing domains a project serves or depends on for X25519MLKEM768 (RFC 10024 / FIPS 203) support.
-- Detecting deprecated TLSv1.0 or TLSv1.1 acceptance and non-forward-secret static RSA key exchange (TLS_RSA_WITH_*).
+- Detecting deprecated TLSv1.0 or TLSv1.1 acceptance, non-forward-secret static RSA key exchange (TLS_RSA_WITH_*), and disallowed TLS 1.2 DSA or weak/non-safe-prime Diffie-Hellman (TLS_DHE_*).
 - Identifying certificate chains that rely on ECDSA P-256 intermediate or root CAs ahead of Chrome and Apple's March 15, 2027 distrust deadline (and Apple's January 15, 2027 subscriber signing ban).
 - Checking leaf certificate lifetimes against the CA/Browser Forum schedule (200 days in 2026, 100 days in March 2027, 47 days in 2029).
 
@@ -59,16 +59,16 @@ Total Score = Traffic Encryption (0-60) + Certificates (0-40)
   - TLSv1.3 with deprecated TLS 1.0 or 1.1 still accepted: 5 (-10 pt penalty)
   - TLSv1.2 with ECDHE forward secrecy (TLSv1.2 min): 8 (0 if TLS 1.0/1.1 enabled)
   - Older TLS or non-PFS only: 0
-- Also probes whether static non-forward-secret RSA key exchange (TLS_RSA_WITH_*) is accepted on TLS 1.2.
+- Also probes whether static non-forward-secret RSA key exchange (TLS_RSA_WITH_*) or TLS 1.2 finite-field DHE / DSA (TLS_DHE_DSS_* / TLS_DHE_RSA_*, checking DH prime bit length and safe-prime status) are accepted.
 
 ### Certificates (40 points)
 - Algorithm strength and Chrome / Apple CA trust (28 pts):
   - Full post-quantum chain (ML-DSA / SLH-DSA): 28
-  - Strong classical interim (P-384, P-521, RSA-3072+): 24
-  - Classical RSA-2048: 18
-  - Non-CNSA ECC / EdDSA leaf under non-P-256 CA (ECDSA P-256 leaf, Ed25519, Ed448): 2
-  - Chains to an ECDSA P-256 CA (intermediate or terminating root): 0 (forfeits lifetime bonus for 0/40 total ahead of Chrome and Apple's March 15, 2027 P-256 CA distrust and Apple's January 15, 2027 P-256 CA subscriber signing ban; caps grade at F on/after March 15, 2027)
-  - Weak (RSA < 2048, SHA-1/MD5), expired, or untrusted chain: 0-4 (0 if expired/untrusted, no lifetime bonus)
+  - Strong classical interim (P-384, P-521, RSA-3072+): 24 (NIST acceptable through 2028, deprecated after Dec 31, 2028, disallowed after Dec 31, 2032)
+  - Classical RSA-2048: 18 (NIST acceptable through 2028)
+  - Non-CNSA ECC / EdDSA leaf under non-P-256 CA (ECDSA P-256/P-224, Ed25519, Ed448): 2 (P-256, P-224, and Ed25519 are deprecated now and disallowed after Dec 31, 2027 per NIST's Dec 30, 2026 schedule)
+  - Chains to an ECDSA P-256 CA (intermediate or terminating root): 0 (forfeits lifetime bonus for 0/40 total ahead of Chrome and Apple's March 15, 2027 P-256 CA distrust and Apple's January 15, 2027 P-256 CA subscriber signing ban, and caps grade at F on/after March 15, 2027)
+  - Weak or disallowed (DSA keys/signatures, RSA < 2048, SHA-1/MD5), expired, or untrusted chain: 0-4 (0 if expired/untrusted, no lifetime bonus)
 - Certificate lifetime (proxy for automated rotation readiness, 12 pts, valid non-P-256-CA chains only):
   - <= 100 days (March 2027 CA/B Forum limit): 12
   - 101-200 days (current 2026 CA/B Forum limit): 8
@@ -76,7 +76,7 @@ Total Score = Traffic Encryption (0-60) + Certificates (0-40)
   - > 400 days: 0
 
 ### Grades
-- A+ (97-100): Reserved for full ML-KEM + post-quantum certificate chains. Not yet reachable on the public WebPKI; browsers target Merkle Tree Certificates starting around Q3 2027.
+- A+ (97-100): Reserved for full ML-KEM + post-quantum certificate chains. Not yet reachable on the public WebPKI, as browsers target Merkle Tree Certificates starting around Q3 2027.
 - A (88-96): Highest grade achievable on the public web today (ML-KEM + TLSv1.2+ min + P-384/RSA-3072+ or short-lived RSA-2048).
 - A- (82-87), B+ (75-81), B (65-74), C (50-64), D (35-49), F (0-34, or any P-256 CA chain on/after March 15, 2027).
 

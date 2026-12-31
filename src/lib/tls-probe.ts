@@ -110,6 +110,21 @@ const CIPHER_SUITES: Record<
   0x002f: { name: "TLS_RSA_WITH_AES_128_CBC_SHA", symmetric: "AES-128-CBC", symmetricBits: 128, forwardSecrecy: false },
   0x0035: { name: "TLS_RSA_WITH_AES_256_CBC_SHA", symmetric: "AES-256-CBC", symmetricBits: 256, forwardSecrecy: false },
   0x000a: { name: "TLS_RSA_WITH_3DES_EDE_CBC_SHA", symmetric: "3DES-CBC", symmetricBits: 112, forwardSecrecy: false },
+  // TLS 1.2 DHE-DSS (DSA + finite-field DH)
+  0x00a2: { name: "TLS_DHE_DSS_WITH_AES_128_GCM_SHA256", symmetric: "AES-128-GCM", symmetricBits: 128, forwardSecrecy: true },
+  0x00a3: { name: "TLS_DHE_DSS_WITH_AES_256_GCM_SHA384", symmetric: "AES-256-GCM", symmetricBits: 256, forwardSecrecy: true },
+  0x0040: { name: "TLS_DHE_DSS_WITH_AES_128_CBC_SHA256", symmetric: "AES-128-CBC", symmetricBits: 128, forwardSecrecy: true },
+  0x006a: { name: "TLS_DHE_DSS_WITH_AES_256_CBC_SHA256", symmetric: "AES-256-CBC", symmetricBits: 256, forwardSecrecy: true },
+  0x0032: { name: "TLS_DHE_DSS_WITH_AES_128_CBC_SHA", symmetric: "AES-128-CBC", symmetricBits: 128, forwardSecrecy: true },
+  0x0038: { name: "TLS_DHE_DSS_WITH_AES_256_CBC_SHA", symmetric: "AES-256-CBC", symmetricBits: 256, forwardSecrecy: true },
+  // TLS 1.2 DHE-RSA (RSA + finite-field DH)
+  0x009e: { name: "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256", symmetric: "AES-128-GCM", symmetricBits: 128, forwardSecrecy: true },
+  0x009f: { name: "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384", symmetric: "AES-256-GCM", symmetricBits: 256, forwardSecrecy: true },
+  0xccaa: { name: "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256", symmetric: "ChaCha20-Poly1305", symmetricBits: 256, forwardSecrecy: true },
+  0x0067: { name: "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256", symmetric: "AES-128-CBC", symmetricBits: 128, forwardSecrecy: true },
+  0x006b: { name: "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256", symmetric: "AES-256-CBC", symmetricBits: 256, forwardSecrecy: true },
+  0x0033: { name: "TLS_DHE_RSA_WITH_AES_128_CBC_SHA", symmetric: "AES-128-CBC", symmetricBits: 128, forwardSecrecy: true },
+  0x0039: { name: "TLS_DHE_RSA_WITH_AES_256_CBC_SHA", symmetric: "AES-256-CBC", symmetricBits: 256, forwardSecrecy: true },
 };
 
 const HRR_RANDOM = Buffer.from(
@@ -384,7 +399,11 @@ export interface KeyExchangeProbeResult {
   keyExchangeGroup: NamedGroupInfo | null;
   helloRetryRequest: boolean;
   serverKeyShareBytes: number | null;
-  probeMethod: "pq-client-hello" | "classical-fallback" | "legacy-only-fallback";
+  probeMethod:
+    | "pq-client-hello"
+    | "classical-fallback"
+    | "legacy-only-fallback"
+    | "tls12-dhe-fallback";
 }
 
 function parseServerHelloFromBuffer(buf: Buffer): KeyExchangeProbeResult | "need-more" | { alert: number } {
@@ -1148,6 +1167,557 @@ const NON_PFS_RSA_CIPHERS = [
   0x000a, // TLS_RSA_WITH_3DES_EDE_CBC_SHA
 ];
 
+const TLS12_DHE_DSS_CIPHERS = [
+  0x00a3, // TLS_DHE_DSS_WITH_AES_256_GCM_SHA384
+  0x00a2, // TLS_DHE_DSS_WITH_AES_128_GCM_SHA256
+  0x006a, // TLS_DHE_DSS_WITH_AES_256_CBC_SHA256
+  0x0040, // TLS_DHE_DSS_WITH_AES_128_CBC_SHA256
+  0x0038, // TLS_DHE_DSS_WITH_AES_256_CBC_SHA
+  0x0032, // TLS_DHE_DSS_WITH_AES_128_CBC_SHA
+];
+
+const TLS12_DHE_RSA_CIPHERS = [
+  0x009f, // TLS_DHE_RSA_WITH_AES_256_GCM_SHA384
+  0x009e, // TLS_DHE_RSA_WITH_AES_128_GCM_SHA256
+  0xccaa, // TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+  0x006b, // TLS_DHE_RSA_WITH_AES_256_CBC_SHA256
+  0x0067, // TLS_DHE_RSA_WITH_AES_128_CBC_SHA256
+  0x0039, // TLS_DHE_RSA_WITH_AES_256_CBC_SHA
+  0x0033, // TLS_DHE_RSA_WITH_AES_128_CBC_SHA
+];
+
+const DHE_DSS_CIPHER_SET = new Set(TLS12_DHE_DSS_CIPHERS);
+const DHE_RSA_CIPHER_SET = new Set(TLS12_DHE_RSA_CIPHERS);
+
+// Exact length-prefixed SHA-256 hashes of (p, g) for NIST SP 800-56A approved safe-prime groups:
+// RFC 3526 MODP groups 14-18 (2048-8192 bit) and RFC 7919 FFDHE groups (2048-8192 bit).
+const KNOWN_SAFE_PRIME_TUPLE_HASHES = new Set([
+  "abdcc13f4000ff131ece54fb1606f5fd832415cf41abb614887236b2c2a66452", // RFC 3526 modp14 (2048)
+  "7c7e04929fad5d0e4644732878ccb603f6455c8dbd2295ec1f3f5bbbc21af3b9", // RFC 3526 modp15 (3072)
+  "197c58e0a99026d165702e57f76ad121618667a2585cb5c92b42acf7e8a0b711", // RFC 3526 modp16 (4096)
+  "8498aff74350d27fe9410abb648d72f7e86c2ff5546e1501ea5deb89c7d5cc89", // RFC 3526 modp17 (6144)
+  "6d8ac648df39a5bdfe6666af549c3c3ffa9ba15dc590035487403b7d13377db7", // RFC 3526 modp18 (8192)
+  "7fe0903c594efb29a4c036631cd35605afbf3ceaa3fa28ccd0c6059725e0d778", // RFC 7919 ffdhe2048
+  "2603a67c8aca3d07209321163003b05cee4fa1d3abfd631055500739f935f414", // RFC 7919 ffdhe3072
+  "b65aa9df7820ae963723905b4408a32ff967fadd8da66cc84c7f8a2e9c8add22", // RFC 7919 ffdhe4096
+  "28b47e5ca0f5bf76051dc95f7e2ceaf82150cb81318a37fedaee64581d78735c", // RFC 7919 ffdhe6144
+  "1efe3c28d4b1522b395f5b5e4dc485e176173bfd6de4611f35f28995efe5c04a", // RFC 7919 ffdhe8192
+]);
+
+const MAX_CONCURRENT_CUSTOM_PRIME_CHECKS = 2;
+let activeCustomPrimeChecks = 0;
+
+const DHE_DSS_SIG_ALGS = new Set([0x0402, 0x0502, 0x0602, 0x0202]);
+const DHE_RSA_SIG_ALGS = new Set([0x0804, 0x0401, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201]);
+
+export type DhGroupStatus = "safe-prime" | "weak-bits" | "non-safe-prime" | "unknown";
+
+export interface DheSuiteObservation {
+  cipher: string;
+  usesDsa: boolean;
+  primeBits: number | null;
+  groupStatus: DhGroupStatus;
+}
+
+export interface DheDsaProbeResult {
+  state: TriState;
+  cipherId: number | null;
+  cipher: string | null;
+  usesDsa: boolean;
+  primeBits: number | null;
+  groupStatus: DhGroupStatus | null;
+  observations: DheSuiteObservation[];
+}
+
+function buildDheClientHello(hostname: string, cipherIds: number[]): Buffer {
+  const version = Buffer.from([0x03, 0x03]); // TLS 1.2
+  const random = crypto.randomBytes(32);
+  const cipherBuf = Buffer.concat(cipherIds.map(u16));
+
+  const extensions: Buffer[] = [];
+  const hostBytes = Buffer.from(hostname, "ascii");
+  const sniEntry = Buffer.concat([Buffer.from([0x00]), u16(hostBytes.length), hostBytes]);
+  extensions.push(ext(0x0000, Buffer.concat([u16(sniEntry.length), sniEntry])));
+
+  // Advertise full certificate-chain signature algorithms (DSA, RSA, ECDSA, EdDSA) per RFC 5246 §7.4.2
+  // so an RSA/DSA leaf signed by an ECDSA intermediate is not falsely rejected.
+  const sigAlgs = [
+    0x0402, 0x0502, 0x0602, 0x0202, // dsa_sha256, dsa_sha384, dsa_sha512, dsa_sha1
+    0x0804, 0x0401, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201, // rsa_pss / rsa_pkcs1
+    0x0403, 0x0503, 0x0603, 0x0203, // ecdsa_secp256r1/384/521, ecdsa_sha1
+    0x0807, 0x0808, // ed25519, ed448
+  ];
+  const sigAlgBuf = Buffer.concat(sigAlgs.map(u16));
+  extensions.push(ext(0x000d, Buffer.concat([u16(sigAlgBuf.length), sigAlgBuf])));
+
+  const extBuf = Buffer.concat(extensions);
+
+  const clientHelloBody = Buffer.concat([
+    version,
+    random,
+    Buffer.from([0x00]),
+    u16(cipherBuf.length),
+    cipherBuf,
+    Buffer.from([0x01, 0x00]),
+    u16(extBuf.length),
+    extBuf,
+  ]);
+
+  const handshakeMsg = Buffer.concat([Buffer.from([0x01]), u24(clientHelloBody.length), clientHelloBody]);
+  return Buffer.concat([Buffer.from([0x16, 0x03, 0x01]), u16(handshakeMsg.length), handshakeMsg]);
+}
+
+function checkPrimeAsync(candidate: bigint, checks = 8): Promise<boolean> {
+  return new Promise((resolve) => {
+    crypto.checkPrime(candidate, { checks }, (err, result) => {
+      if (err) resolve(false);
+      else resolve(Boolean(result));
+    });
+  });
+}
+
+function hashDhTuple(pTrim: Buffer, gTrim: Buffer): string {
+  return crypto
+    .createHash("sha256")
+    .update(u16(pTrim.length))
+    .update(pTrim)
+    .update(u16(gTrim.length))
+    .update(gTrim)
+    .digest("hex");
+}
+
+export async function classifyDhParams(
+  pBytes: Buffer,
+  gBytes: Buffer,
+  budgetMs = 1500
+): Promise<{ primeBits: number | null; groupStatus: DhGroupStatus }> {
+  let pStart = 0;
+  while (pStart < pBytes.length && pBytes[pStart] === 0x00) pStart++;
+  const pTrim = pBytes.subarray(pStart);
+  if (pTrim.length === 0) {
+    return { primeBits: null, groupStatus: "unknown" };
+  }
+
+  const primeBits = (pTrim.length - 1) * 8 + (32 - Math.clz32(pTrim[0]));
+  if (primeBits < 2048) {
+    return { primeBits, groupStatus: "weak-bits" };
+  }
+
+  let gStart = 0;
+  while (gStart < gBytes.length && gBytes[gStart] === 0x00) gStart++;
+  const gTrim = gBytes.subarray(gStart);
+  if (gTrim.length === 0) {
+    return { primeBits, groupStatus: "non-safe-prime" };
+  }
+
+  // O(1) fast path for exact RFC 3526 (MODP 14-18) and RFC 7919 (ffdhe2048-8192) safe-prime tuples
+  if (pTrim.length <= 2048 && gTrim.length <= 2048) {
+    if (KNOWN_SAFE_PRIME_TUPLE_HASHES.has(hashDhTuple(pTrim, gTrim))) {
+      return { primeBits, groupStatus: "safe-prime" };
+    }
+  }
+
+  // Cap native primality test cost against oversized unrecognized custom DH primes (> 3072 bits)
+  if (primeBits > 3072) {
+    return { primeBits, groupStatus: "unknown" };
+  }
+
+  const p = BigInt(`0x${pTrim.toString("hex")}`);
+  const g = BigInt(`0x${gTrim.toString("hex")}`);
+  if (g <= 1n || g >= p - 1n) {
+    return { primeBits, groupStatus: "non-safe-prime" };
+  }
+
+  // Every safe prime p = 2q + 1 > 7 must satisfy p === 11 (mod 12).
+  // Rejects ~92% of non-safe primes (including most FIPS 186-type subgroups) in O(1).
+  if (p % 12n !== 11n) {
+    return { primeBits, groupStatus: "non-safe-prime" };
+  }
+
+  // Bound concurrency and enforce remaining end-to-end budget before enqueuing native worker-pool work
+  if (budgetMs < 50 || activeCustomPrimeChecks >= MAX_CONCURRENT_CUSTOM_PRIME_CHECKS) {
+    return { primeBits, groupStatus: "unknown" };
+  }
+
+  activeCustomPrimeChecks += 1;
+  const workPromise = (async (): Promise<DhGroupStatus> => {
+    try {
+      const q = (p - 1n) >> 1n;
+      const qIsPrime = await checkPrimeAsync(q, 8);
+      if (!qIsPrime) return "non-safe-prime";
+      const pIsPrime = await checkPrimeAsync(p, 8);
+      return pIsPrime ? "safe-prime" : "non-safe-prime";
+    } finally {
+      activeCustomPrimeChecks -= 1;
+    }
+  })();
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<DhGroupStatus>((resolve) => {
+    timer = setTimeout(() => resolve("unknown"), budgetMs);
+  });
+
+  const groupStatus = await Promise.race([workPromise, timeoutPromise]);
+  if (timer) clearTimeout(timer);
+  return { primeBits, groupStatus };
+}
+
+type ParsedDheFlight =
+  | { kind: "need-more" }
+  | { kind: "rejected" }
+  | { kind: "inconclusive" }
+  | {
+      kind: "accepted";
+      cipherId: number;
+      cipherName: string;
+      usesDsa: boolean;
+      dhParams: { pBytes: Buffer; gBytes: Buffer };
+    };
+
+export function parseTls12DheFlight(
+  buf: Buffer,
+  offeredCiphers: Set<number> = new Set([...TLS12_DHE_DSS_CIPHERS, ...TLS12_DHE_RSA_CIPHERS])
+): ParsedDheFlight {
+  let offset = 0;
+  let hsBuf: Buffer = Buffer.alloc(0);
+  let hsPos = 0;
+  let stage: "init" | "server_hello" | "certificate" = "init";
+  let serverHello: { cipherId: number; cipherName: string; usesDsa: boolean } | null = null;
+
+  const advanceHandshake = (): ParsedDheFlight | null => {
+    while (hsPos + 4 <= hsBuf.length) {
+      const hsType = hsBuf[hsPos];
+      const hsLen = (hsBuf[hsPos + 1] << 16) | (hsBuf[hsPos + 2] << 8) | hsBuf[hsPos + 3];
+      if (hsPos + 4 + hsLen > hsBuf.length) {
+        break;
+      }
+      const body = hsBuf.subarray(hsPos + 4, hsPos + 4 + hsLen);
+
+      if (hsType === 0x02) {
+        if (stage !== "init" || body.length < 35) return { kind: "inconclusive" };
+        const legacyVer = body.readUInt16BE(0);
+        const sessLen = body[34];
+        let p = 35 + sessLen;
+        if (p + 3 > body.length) return { kind: "inconclusive" };
+        const cipherId = body.readUInt16BE(p);
+        p += 3; // cipher (2) + compression (1)
+
+        let negotiatedVersion = legacyVer;
+        if (p + 2 <= body.length) {
+          const extTotalLen = body.readUInt16BE(p);
+          p += 2;
+          if (p + extTotalLen > body.length) return { kind: "inconclusive" };
+          const extEnd = p + extTotalLen;
+          while (p + 4 <= extEnd) {
+            const extType = body.readUInt16BE(p);
+            const extLen = body.readUInt16BE(p + 2);
+            p += 4;
+            if (p + extLen > extEnd) return { kind: "inconclusive" };
+            if (extType === 0x002b && extLen >= 2) {
+              negotiatedVersion = body.readUInt16BE(p);
+            }
+            p += extLen;
+          }
+        }
+
+        // Unoffered cipher or unsolicited TLS 1.3 is an inconsistent server response, not a clean rejection
+        if (!offeredCiphers.has(cipherId) || negotiatedVersion > 0x0303) {
+          return { kind: "inconclusive" };
+        }
+        if (negotiatedVersion < 0x0303) {
+          return { kind: "rejected" };
+        }
+
+        const cipherName =
+          CIPHER_SUITES[cipherId]?.name ?? `0x${cipherId.toString(16).padStart(4, "0")}`;
+        serverHello = {
+          cipherId,
+          cipherName,
+          usesDsa: DHE_DSS_CIPHER_SET.has(cipherId),
+        };
+        stage = "server_hello";
+      } else if (hsType === 0x0b) {
+        // RFC 5246 §7.4.2 Certificate: must follow ServerHello and carry at least one certificate
+        if (stage !== "server_hello" || body.length < 6) return { kind: "inconclusive" };
+        const certsTotalLen = (body[0] << 16) | (body[1] << 8) | body[2];
+        if (certsTotalLen < 3 || 3 + certsTotalLen !== body.length) return { kind: "inconclusive" };
+        const firstCertLen = (body[3] << 16) | (body[4] << 8) | body[5];
+        if (firstCertLen === 0 || 6 + firstCertLen > body.length) return { kind: "inconclusive" };
+        stage = "certificate";
+      } else if (hsType === 0x16) {
+        // Optional RFC 6066 §8 CertificateStatus (OCSP stapling) between Certificate and ServerKeyExchange
+        if (stage !== "certificate") return { kind: "inconclusive" };
+      } else if (hsType === 0x0c) {
+        // RFC 5246 §7.4.3 signed ServerKeyExchange for DHE_RSA / DHE_DSS:
+        // ServerDHParams (dh_p, dh_g, dh_Ys) + SignatureAndHashAlgorithm (2) + signature<1..2^16-1>
+        if (stage !== "certificate" || !serverHello || body.length < 2) {
+          return { kind: "inconclusive" };
+        }
+        const pLen = body.readUInt16BE(0);
+        if (pLen === 0 || pLen > 2048 || 2 + pLen + 2 > body.length) {
+          return { kind: "inconclusive" };
+        }
+        const pBytes = Buffer.from(body.subarray(2, 2 + pLen));
+
+        const gLen = body.readUInt16BE(2 + pLen);
+        if (gLen === 0 || gLen > 2048 || 4 + pLen + gLen + 2 > body.length) {
+          return { kind: "inconclusive" };
+        }
+        const gBytes = Buffer.from(body.subarray(4 + pLen, 4 + pLen + gLen));
+
+        const ysLen = body.readUInt16BE(4 + pLen + gLen);
+        const sigAlgOffset = 6 + pLen + gLen + ysLen;
+        if (ysLen === 0 || ysLen > 2048 || sigAlgOffset + 4 > body.length) {
+          return { kind: "inconclusive" };
+        }
+
+        // Validate SignatureAndHashAlgorithm against offered schemes and selected cipher auth family
+        const sigScheme = body.readUInt16BE(sigAlgOffset);
+        const allowedSigSchemes = serverHello.usesDsa ? DHE_DSS_SIG_ALGS : DHE_RSA_SIG_ALGS;
+        if (!allowedSigSchemes.has(sigScheme)) {
+          return { kind: "inconclusive" };
+        }
+
+        const sigLen = body.readUInt16BE(sigAlgOffset + 2);
+        if (sigLen === 0 || sigAlgOffset + 4 + sigLen !== body.length) {
+          return { kind: "inconclusive" };
+        }
+
+        return {
+          kind: "accepted",
+          cipherId: serverHello.cipherId,
+          cipherName: serverHello.cipherName,
+          usesDsa: serverHello.usesDsa,
+          dhParams: { pBytes, gBytes },
+        };
+      } else if (hsType === 0x0e) {
+        // ServerHelloDone arrived before a valid authenticated ServerKeyExchange
+        return { kind: "inconclusive" };
+      } else {
+        return { kind: "inconclusive" };
+      }
+
+      hsPos += 4 + hsLen;
+    }
+    return null;
+  };
+
+  // Process TLS records strictly in wire order so coalesced trailing alerts cannot override an earlier completed flight
+  while (offset + 5 <= buf.length) {
+    const contentType = buf[offset];
+    const recLen = buf.readUInt16BE(offset + 3);
+    if (contentType !== 0x16 && contentType !== 0x15 && contentType !== 0x14) {
+      return { kind: "inconclusive" };
+    }
+    if (offset + 5 + recLen > buf.length) {
+      break;
+    }
+    if (contentType === 0x15) {
+      if (recLen < 2) return { kind: "inconclusive" };
+      const alertLevel = buf[offset + 5];
+      const alertDesc = buf[offset + 6];
+      if (alertLevel === 2) {
+        return { kind: "rejected" };
+      }
+      if (alertLevel === 1) {
+        if (alertDesc === 0) {
+          return { kind: "rejected" }; // close_notify before a valid flight completed
+        }
+        // Non-fatal warning alert (e.g. unrecognized_name): skip and continue in wire order
+        offset += 5 + recLen;
+        continue;
+      }
+      return { kind: "inconclusive" };
+    }
+    if (contentType === 0x16) {
+      const payload = buf.subarray(offset + 5, offset + 5 + recLen);
+      hsBuf = hsBuf.length === 0 ? payload : Buffer.concat([hsBuf, payload]);
+      const outcome = advanceHandshake();
+      if (outcome) return outcome;
+    }
+    offset += 5 + recLen;
+  }
+
+  return { kind: "need-more" };
+}
+
+function probeTls12Dhe(
+  ip: string,
+  hostname: string,
+  cipherIds: number[],
+  timeoutMs = 1800
+): Promise<DheDsaProbeResult> {
+  const helloBytes = buildDheClientHello(hostname, cipherIds);
+  const offeredSet = new Set(cipherIds);
+  const deadlineAt = Date.now() + timeoutMs;
+
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: ip, port: 443 });
+    let buffer = Buffer.alloc(0);
+    let settled = false;
+    let classifying = false;
+
+    const done = (res: DheDsaProbeResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(res);
+    };
+
+    const empty = (state: TriState): DheDsaProbeResult => ({
+      state,
+      cipherId: null,
+      cipher: null,
+      usesDsa: false,
+      primeBits: null,
+      groupStatus: null,
+      observations: [],
+    });
+
+    const timer = setTimeout(() => {
+      if (!classifying) done(empty("inconclusive"));
+    }, timeoutMs);
+
+    socket.on("connect", () => {
+      socket.write(helloBytes);
+    });
+
+    socket.on("data", (chunk: Buffer) => {
+      if (settled || classifying) return;
+      buffer = Buffer.concat([buffer, chunk]);
+      const parsed = parseTls12DheFlight(buffer, offeredSet);
+      if (parsed.kind === "need-more") {
+        if (buffer.length > 65536) done(empty("inconclusive"));
+        return;
+      }
+      if (parsed.kind === "rejected") {
+        done(empty("rejected"));
+        return;
+      }
+      if (parsed.kind === "inconclusive") {
+        done(empty("inconclusive"));
+        return;
+      }
+
+      // Valid authenticated DHE flight received; enforce remaining end-to-end budget for DH classification
+      classifying = true;
+      clearTimeout(timer);
+      socket.destroy();
+
+      const remainingMs = Math.max(0, deadlineAt - Date.now());
+      void classifyDhParams(parsed.dhParams.pBytes, parsed.dhParams.gBytes, remainingMs)
+        .then(({ primeBits, groupStatus }) => {
+          done({
+            state: "accepted",
+            cipherId: parsed.cipherId,
+            cipher: parsed.cipherName,
+            usesDsa: parsed.usesDsa,
+            primeBits,
+            groupStatus,
+            observations: [
+              {
+                cipher: parsed.cipherName,
+                usesDsa: parsed.usesDsa,
+                primeBits,
+                groupStatus,
+              },
+            ],
+          });
+        })
+        .catch(() => {
+          done({
+            state: "accepted",
+            cipherId: parsed.cipherId,
+            cipher: parsed.cipherName,
+            usesDsa: parsed.usesDsa,
+            primeBits: null,
+            groupStatus: "unknown",
+            observations: [
+              {
+                cipher: parsed.cipherName,
+                usesDsa: parsed.usesDsa,
+                primeBits: null,
+                groupStatus: "unknown",
+              },
+            ],
+          });
+        });
+    });
+
+    // Map interrupted/reset/premature-EOF exchanges without an explicit TLS alert to inconclusive
+    socket.on("error", () => {
+      if (!classifying) done(empty("inconclusive"));
+    });
+
+    socket.on("close", () => {
+      if (!settled && !classifying) {
+        done(empty("inconclusive"));
+      }
+    });
+  });
+}
+
+const DH_STATUS_SEVERITY: Record<DhGroupStatus, number> = {
+  "safe-prime": 0,
+  unknown: 1,
+  "non-safe-prime": 2,
+  "weak-bits": 3,
+};
+
+export function aggregateDheProbes(
+  dss: DheDsaProbeResult,
+  rsa: DheDsaProbeResult
+): DheDsaProbeResult {
+  const accepted = [dss, rsa].filter((p) => p.state === "accepted");
+  if (accepted.length === 0) {
+    const state: TriState =
+      dss.state === "rejected" && rsa.state === "rejected" ? "rejected" : "inconclusive";
+    return {
+      state,
+      cipherId: null,
+      cipher: null,
+      usesDsa: false,
+      primeBits: null,
+      groupStatus: null,
+      observations: [],
+    };
+  }
+
+  // Preserve each accepted probe's own (cipher, usesDsa, primeBits, groupStatus) tuple without mixing fields.
+  const observations: DheSuiteObservation[] = accepted.flatMap((p) =>
+    p.observations.length > 0
+      ? p.observations
+      : p.cipher
+        ? [
+            {
+              cipher: p.cipher,
+              usesDsa: p.usesDsa,
+              primeBits: p.primeBits,
+              groupStatus: p.groupStatus ?? "unknown",
+            },
+          ]
+        : []
+  );
+
+  // Pick one coherent representative probe for the scalar summary fields (worst DH severity, breaking ties to DSS)
+  const worstProbe = accepted.reduce((worst, cur) => {
+    const wScore = worst.groupStatus ? DH_STATUS_SEVERITY[worst.groupStatus] : -1;
+    const cScore = cur.groupStatus ? DH_STATUS_SEVERITY[cur.groupStatus] : -1;
+    return cScore > wScore ? cur : worst;
+  });
+
+  return {
+    state: "accepted",
+    cipherId: worstProbe.cipherId,
+    cipher: worstProbe.cipher,
+    usesDsa: dss.state === "accepted",
+    primeBits: worstProbe.primeBits,
+    groupStatus: worstProbe.groupStatus,
+    observations,
+  };
+}
+
 function buildLegacyVersionClientHello(
   hostname: string,
   versionLow: 0x01 | 0x02 | 0x03,
@@ -1260,6 +1830,12 @@ export interface FullTlsProbeResult {
   minTlsVersion: "TLSv1.0" | "TLSv1.1" | "TLSv1.2" | "TLSv1.3" | "inconclusive";
   acceptsRsaKeyExchange: TriState;
   rsaKeyExchangeCipher: string | null;
+  acceptsDheKeyExchange: TriState;
+  dheCipher: string | null;
+  dheUsesDsa: boolean;
+  dhePrimeBits: number | null;
+  dheGroupStatus: DhGroupStatus | null;
+  dheObservations: DheSuiteObservation[];
   hosting: HostingProbeResult;
   keyExchange: KeyExchangeProbeResult;
   certificates: CertProbeResult;
@@ -1304,43 +1880,92 @@ export async function probeWebsite(rawDomain: string): Promise<FullTlsProbeResul
     }
   })();
 
-  const [keyExchange, certificates, hosting, tls10Probe, tls11Probe, tls12Probe, rsaKxProbe] =
-    await Promise.all([
-      pqProbePromise,
-      runCertChainProbe(ip, domain).catch(
-        (err): CertProbeResult => ({
-          available: false,
-          error: friendlyProbeError(err),
-          authorized: false,
-          authorizationError: friendlyProbeError(err),
-          protocol: null,
-          cipherName: null,
-          ephemeralKeyInfo: null,
-          chain: [],
-        })
-      ),
-      runHostingProbe(ip, domain),
-      probeClientHelloTriState(
-        ip,
-        buildLegacyVersionClientHello(domain, 0x01, LEGACY_BROAD_CIPHERS),
-        "TLSv1.0"
-      ),
-      probeClientHelloTriState(
-        ip,
-        buildLegacyVersionClientHello(domain, 0x02, LEGACY_BROAD_CIPHERS),
-        "TLSv1.1"
-      ),
-      probeClientHelloTriState(
-        ip,
-        buildLegacyVersionClientHello(domain, 0x03, LEGACY_BROAD_CIPHERS),
-        "TLSv1.2"
-      ),
-      probeClientHelloTriState(
-        ip,
-        buildLegacyVersionClientHello(domain, 0x03, NON_PFS_RSA_CIPHERS),
-        "TLSv1.2"
-      ),
-    ]);
+  const [
+    pqOutcome,
+    certificates,
+    hosting,
+    tls10Probe,
+    tls11Probe,
+    tls12Probe,
+    rsaKxProbe,
+    dheDssProbe,
+    dheRsaProbe,
+  ] = await Promise.all([
+    pqProbePromise.then(
+      (res) => ({ ok: true as const, res }),
+      (err) => ({ ok: false as const, err })
+    ),
+    runCertChainProbe(ip, domain).catch(
+      (err): CertProbeResult => ({
+        available: false,
+        error: friendlyProbeError(err),
+        authorized: false,
+        authorizationError: friendlyProbeError(err),
+        protocol: null,
+        cipherName: null,
+        ephemeralKeyInfo: null,
+        chain: [],
+      })
+    ),
+    runHostingProbe(ip, domain),
+    probeClientHelloTriState(
+      ip,
+      buildLegacyVersionClientHello(domain, 0x01, LEGACY_BROAD_CIPHERS),
+      "TLSv1.0"
+    ),
+    probeClientHelloTriState(
+      ip,
+      buildLegacyVersionClientHello(domain, 0x02, LEGACY_BROAD_CIPHERS),
+      "TLSv1.1"
+    ),
+    probeClientHelloTriState(
+      ip,
+      buildLegacyVersionClientHello(domain, 0x03, LEGACY_BROAD_CIPHERS),
+      "TLSv1.2"
+    ),
+    probeClientHelloTriState(
+      ip,
+      buildLegacyVersionClientHello(domain, 0x03, NON_PFS_RSA_CIPHERS),
+      "TLSv1.2"
+    ),
+    probeTls12Dhe(ip, domain, TLS12_DHE_DSS_CIPHERS),
+    probeTls12Dhe(ip, domain, TLS12_DHE_RSA_CIPHERS),
+  ]);
+
+  const dheDsaProbe = aggregateDheProbes(dheDssProbe, dheRsaProbe);
+
+  let keyExchange: KeyExchangeProbeResult;
+  if (pqOutcome.ok) {
+    keyExchange = pqOutcome.res;
+  } else {
+    const pqMsg = pqOutcome.err instanceof Error ? pqOutcome.err.message : "";
+    if (
+      pqMsg.startsWith("TLS_ALERT_") &&
+      dheDsaProbe.state === "accepted" &&
+      dheDsaProbe.cipherId !== null
+    ) {
+      const cipherInfo = CIPHER_SUITES[dheDsaProbe.cipherId] ?? {
+        name: dheDsaProbe.cipher ?? `0x${dheDsaProbe.cipherId.toString(16).padStart(4, "0")}`,
+        symmetric: "Unknown",
+        symmetricBits: 128,
+        forwardSecrecy: true,
+      };
+      keyExchange = {
+        tlsVersion: "TLSv1.2",
+        cipherSuiteId: dheDsaProbe.cipherId,
+        cipherSuite: cipherInfo.name,
+        symmetricAlgorithm: cipherInfo.symmetric,
+        symmetricBits: cipherInfo.symmetricBits,
+        forwardSecrecy: cipherInfo.forwardSecrecy,
+        keyExchangeGroup: null,
+        helloRetryRequest: false,
+        serverKeyShareBytes: null,
+        probeMethod: "tls12-dhe-fallback",
+      };
+    } else {
+      throw pqOutcome.err;
+    }
+  }
 
   let minTlsVersion: FullTlsProbeResult["minTlsVersion"];
   if (tls10Probe.state === "accepted" || keyExchange.tlsVersion === "TLSv1.0") {
@@ -1349,9 +1974,17 @@ export async function probeWebsite(rawDomain: string): Promise<FullTlsProbeResul
     minTlsVersion = "TLSv1.1";
   } else if (tls10Probe.state === "inconclusive" || tls11Probe.state === "inconclusive") {
     minTlsVersion = "inconclusive";
-  } else if (tls12Probe.state === "accepted" || keyExchange.tlsVersion === "TLSv1.2") {
+  } else if (
+    tls12Probe.state === "accepted" ||
+    dheDsaProbe.state === "accepted" ||
+    keyExchange.tlsVersion === "TLSv1.2"
+  ) {
     minTlsVersion = "TLSv1.2";
-  } else if (tls12Probe.state === "rejected" && keyExchange.tlsVersion === "TLSv1.3") {
+  } else if (
+    tls12Probe.state === "rejected" &&
+    dheDsaProbe.state === "rejected" &&
+    keyExchange.tlsVersion === "TLSv1.3"
+  ) {
     minTlsVersion = "TLSv1.3";
   } else {
     minTlsVersion = "inconclusive";
@@ -1373,6 +2006,12 @@ export async function probeWebsite(rawDomain: string): Promise<FullTlsProbeResul
     minTlsVersion,
     acceptsRsaKeyExchange: rsaKxProbe.state,
     rsaKeyExchangeCipher: rsaKxProbe.result?.cipherSuite ?? null,
+    acceptsDheKeyExchange: dheDsaProbe.state,
+    dheCipher: dheDsaProbe.cipher,
+    dheUsesDsa: dheDsaProbe.usesDsa,
+    dhePrimeBits: dheDsaProbe.primeBits,
+    dheGroupStatus: dheDsaProbe.groupStatus,
+    dheObservations: dheDsaProbe.observations,
     hosting,
     keyExchange,
     certificates,
